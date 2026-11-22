@@ -148,6 +148,7 @@ async function crearCita(req, res) {
     await conexion.query('BEGIN')
 
     if (veterinarioId) {
+      // Dos reservas del mismo veterinario no pueden guardarse a la vez.
       // Serializa las reservas del mismo veterinario dentro de la transacción.
       await conexion.query(
         'SELECT pg_advisory_xact_lock(hashtext($1::text)::bigint)',
