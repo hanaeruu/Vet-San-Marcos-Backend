@@ -24,7 +24,10 @@ const especificacion = {
     ].join(' '),
   },
   servers: [
-    { url: 'http://127.0.0.1:3000', description: 'Túnel SSH hacia la API' },
+    {
+      url: '/',
+      description: 'El mismo origen donde se abre Swagger: túnel SSH o Nginx',
+    },
   ],
   tags: [
     { name: 'Saludo' },

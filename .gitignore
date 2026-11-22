@@ -10,4 +10,6 @@ openapi.json
 
 pruebas/
 src/docs/
-pruebas/
+
+# Informes académicos. Se entregan aparte y no van a GitHub.
+documentacion/

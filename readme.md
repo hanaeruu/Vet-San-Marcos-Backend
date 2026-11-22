@@ -1,8 +1,10 @@
 # Veterinaria San Marcos | Backend
 
-API REST de la Evaluación 3. Express atiende las peticiones y PostgreSQL, en Amazon RDS, guarda usuarios, mascotas, servicios y citas. El proceso de Node se ejecuta en Amazon EC2.
+API REST de la Evaluación 3. Express atiende las peticiones y PostgreSQL, en Amazon RDS, guarda usuarios, mascotas, servicios y citas. El proceso de Node se ejecuta en Amazon EC2. Nginx publica React y reenvía `/api` a Express. systemd inicia Express cuando Ubuntu arranca.
 
-React se conecta por un túnel SSH. En el computador de desarrollo la base de Axios es `http://127.0.0.1:3000/api`.
+La aplicación pública está en `http://IP_PUBLICA_EC2/`. AWS Academy asigna esa IP y puede cambiarla al reiniciar el laboratorio. El laboratorio tiene que estar encendido para que el sitio responda. La publicación usa HTTP solo durante la evaluación: no cifra contraseñas ni el JWT. En la demostración se usan cuentas de prueba, no datos sensibles.
+
+En el computador de desarrollo, Windows llega a la API por el túnel `http://127.0.0.1:3001/api`. El puerto 3000 de ese computador no se usa. Dentro de Ubuntu, Express escucha solo en `127.0.0.1:3000`.
 
 ## Tecnologías
 
@@ -10,13 +12,15 @@ React se conecta por un túnel SSH. En el computador de desarrollo la base de Ax
 - PostgreSQL (`pg`), con SSL y el certificado CA de RDS
 - JWT (HS256, 1 hora) y bcrypt
 - Swagger UI / OpenAPI 3
-- Amazon EC2 y Amazon RDS
+- Amazon EC2, Nginx y systemd
+- Amazon RDS
 - Git y GitHub
 
 ## Arquitectura
 
 ```text
-React (Vite) --Axios + JWT--> Express en EC2 --pool pg (máx. 2)--> RDS
+Navegador --> Nginx :80 --> archivos de React
+Navegador --> Nginx /api --> Express 127.0.0.1:3000 --pool pg (máx. 2)--> RDS
 ```
 
 `server.js` comprueba `SELECT 1` antes de abrir el puerto. Si la base no responde, el proceso termina y no acepta tráfico. El pool usa SSL con `rejectUnauthorized: true`, el archivo CA de `DB_CA_FILE` y un máximo de 2 conexiones.
@@ -28,6 +32,8 @@ Las rutas viven en `src/routes`. Los controladores validan el cuerpo, el rol y t
 Se necesita Node.js 20 o superior, el archivo `.env` y el certificado CA de RDS. No hace falta instalar PostgreSQL en el computador.
 
 ```bash
+git clone -b hana https://github.com/hanaeruu/Vet-San-Marcos-Backend.git
+cd Vet-San-Marcos-Backend
 npm ci
 copy .env.example .env
 npm start
@@ -46,6 +52,7 @@ El puerto por defecto es `3000`.
 | Variable | Uso |
 |---|---|
 | `PORT` | Puerto HTTP. Si se omite, es 3000. |
+| `HOST` | Interfaz de Express. Si se omite, es `127.0.0.1`. `0.0.0.0` vuelve a exponer el puerto. |
 | `FRONTEND_URL` | Orígenes CORS separados por coma. También se acepta Vite en `localhost:5173` y `127.0.0.1:5173`. |
 | `JWT_SECRET` | Clave del token. Debe tener al menos 64 caracteres. |
 | `DB_HOST` | Host de RDS. |
@@ -59,12 +66,16 @@ El puerto por defecto es `3000`.
 
 ## Documentación de la API
 
-Con el servidor en marcha:
+Con la instancia encendida:
 
-- Swagger UI: `http://127.0.0.1:3000/api/docs`
-- OpenAPI JSON: `http://127.0.0.1:3000/api/openapi.json`
+- Aplicación: `http://IP_PUBLICA_EC2/`
+- API: `http://IP_PUBLICA_EC2/api`
+- Swagger: `http://IP_PUBLICA_EC2/api/docs/`
+- OpenAPI: `http://IP_PUBLICA_EC2/api/openapi.json`
 
-La especificación está en `src/openapi/especificacion.js`. Describe parámetros, cuerpos, el esquema Bearer y los códigos HTTP de los endpoints que existen. Hasta que esta rama se despliegue en EC2, Swagger solo está en el código local.
+`IP_PUBLICA_EC2` es la dirección que muestra AWS Academy en ese momento. Swagger declara el servidor como `/`, así que acompaña la IP con la que se abre la página. No queda escrita una IP fija en el código.
+
+La especificación está en `src/openapi/especificacion.js`. Describe parámetros, cuerpos, el esquema Bearer y los códigos HTTP de los endpoints que existen. En el computador de desarrollo, el mismo Swagger se abre por el túnel en `http://127.0.0.1:3001/api/docs/`.
 
 ## Roles
 
@@ -116,9 +127,47 @@ npm run check
 
 La conexión real, el registro, el login, la sesión, las mascotas, el catálogo y el flujo de citas se probaron contra la API desplegada mediante el túnel. Esas pruebas manuales no se repiten aquí para no escribir en RDS.
 
-## Despliegue pendiente
+## Modelo
 
-EC2 sigue con la versión que ya está en ejecución. Para publicar Swagger, la comprobación de conexión y el control de horarios hay que actualizar el proceso de esa instancia con esta rama, sin cambiar grupos de seguridad, credenciales ni el esquema desde este equipo.
+```mermaid
+erDiagram
+    CLIENTES ||--o{ MASCOTAS : tiene
+    CLIENTES ||--o| USUARIOS : "puede iniciar sesion"
+    CLIENTES ||--o{ CITAS : solicita
+    MASCOTAS ||--o{ CITAS : recibe
+    SERVICIOS ||--o{ CITAS : define
+    USUARIOS ||--o{ CITAS : atiende
+```
+
+`clientes` guarda la ficha del dueño. `usuarios` guarda la cuenta y el hash. `mascotas` pertenece a un cliente. `servicios` es el catálogo. `citas` relaciona cliente, mascota, servicio y, cuando ya está confirmada, un veterinario.
+
+## Secuencia de una cita
+
+```mermaid
+sequenceDiagram
+    participant React
+    participant Axios
+    participant Express
+    participant RDS
+    React->>Axios: fecha, mascota y servicio
+    Axios->>Express: POST /api/citas con Bearer
+    Express->>RDS: transaccion y tstzrange
+    alt horario libre
+        RDS-->>Express: cita pendiente
+        Express-->>React: HTTP 201
+    else horario ocupado
+        RDS-->>Express: solape
+        Express-->>React: HTTP 409
+    end
+```
+
+## Despliegue
+
+Nginx sirve el build de React desde `/var/www/vet-san-marcos` y envía `/api` a Express. Express escucha solo en `127.0.0.1:3000`. El servicio `vet-san-marcos` de systemd lo inicia al arrancar Ubuntu y lo vuelve a levantar si el proceso falla. PostgreSQL permanece en RDS, privado, con SSL.
+
+El puerto público es el 80. Los puertos 3000 y 5432 no se abren a internet. La configuración de Nginx usa `server_name _`, así que acepta la IP nueva del laboratorio sin editar archivos. Los archivos de ese despliegue están en `despliegue/`.
+
+HTTP no cifra la comunicación. Sirve para la evaluación con cuentas de prueba. No se usa con contraseñas reales ni con datos sensibles. Si AWS Academy está apagado, la página y la API dejan de responder hasta que el laboratorio vuelva a encenderse.
 
 ## Integrantes | Grupo 9
 

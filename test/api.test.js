@@ -218,6 +218,7 @@ test('Swagger y la especificación publican los endpoints reales', async () => {
     assert.ok(especificacion.paths[ruta], ruta)
   }
   assert.equal(documento.json.components.securitySchemes.bearerAuth.scheme, 'bearer')
+  assert.equal(documento.json.servers[0].url, '/')
 })
 
 test('un token ausente, falso, vencido o de usuario inactivo no entra', async () => {
