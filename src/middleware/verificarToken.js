@@ -78,4 +78,15 @@ async function verificarToken(req, res, next) {
   }
 }
 
-module.exports = { verificarToken } 
+// Permite entrar sin JWT. Si el cliente envía un token, se valida igual que en las rutas privadas.
+async function tokenOpcional(req, res, next) {
+  const encabezado = req.headers.authorization || ''
+
+  if (!encabezado.trim()) {
+    return next()
+  }
+
+  return verificarToken(req, res, next)
+}
+
+module.exports = { verificarToken, tokenOpcional }

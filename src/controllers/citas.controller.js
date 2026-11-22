@@ -11,10 +11,12 @@ const BASE = `
     m.nombre AS "mascotaNombre", c.servicio_id AS "servicioId",
     s.nombre AS "servicioNombre", c.veterinario_id AS "veterinarioId",
     c.fecha_hora AS "fechaHora", c.motivo, c.precio::float8 AS precio,
-    c.estado, c.creado_en AS "creadoEn", c.actualizado_en AS "actualizadoEn"
+    c.estado, c.creado_en AS "creadoEn", c.actualizado_en AS "actualizadoEn",
+    cl.nombre AS "clienteNombre", cl.correo AS "clienteCorreo"
   FROM citas c
   JOIN mascotas m ON m.id = c.mascota_id
-  JOIN servicios s ON s.id = c.servicio_id`
+  JOIN servicios s ON s.id = c.servicio_id
+  JOIN clientes cl ON cl.id = c.cliente_id`
 
 // Quién puede ver una cita concreta
 function puedeVer(req, cita) {

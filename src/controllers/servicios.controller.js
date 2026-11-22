@@ -3,7 +3,8 @@ const db = require('../config/db')
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const rol = (req) => req.usuario?.rol
 const puedeGestionar = (req) => ['admin', 'recepcion'].includes(rol(req))
-const veTodos = (req) => rol(req) !== 'cliente'
+// Sin sesión, o con rol cliente, solo se ven servicios activos.
+const veTodos = (req) => Boolean(req.usuario) && rol(req) !== 'cliente'
 
 const COLUMNAS = `id, nombre, descripcion, precio::float8 AS precio,
   duracion_min AS "duracionMin", activo, creado_en AS "creadoEn"`

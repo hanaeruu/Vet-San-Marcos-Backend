@@ -3,6 +3,7 @@ const { verificarToken } = require('../middleware/verificarToken')
 
 const {
   listarUsuarios,
+  listarVeterinarios,
   modificarUsuario,
   desactivarUsuario
 } = require('../controllers/usuarios.controller')
@@ -15,6 +16,9 @@ const {
 
 // Consultar usuarios (administrador)
 router.get('/usuarios', verificarToken, listarUsuarios)
+
+// Veterinarios activos, para que recepción pueda confirmar una cita
+router.get('/usuarios/veterinarios', verificarToken, listarVeterinarios)
 
 // Crear usuario con rol (administrador)
 router.post('/usuarios', verificarToken, crearUsuario)

@@ -53,14 +53,38 @@ package.json
 
 | Método | Ruta | Función |
 |---|---|---|
-| POST | `/api/auth/registro` | Registrar usuario |
+| POST | `/api/auth/registro` | Registrar un dueño |
 | POST | `/api/auth/login` | Iniciar sesión y obtener JWT |
 | GET | `/api/auth/me` | Consultar la cuenta autenticada |
-| GET | `/api/usuarios` | Listar usuarios, en avance |
-| PUT | `/api/usuarios/:id` | Modificar rol, en avance |
-| PATCH | `/api/usuarios/:id/desactivar` | Desactivar cuenta, en avance |
+| GET | `/api/usuarios` | Listar usuarios (administrador) |
+| GET | `/api/usuarios/veterinarios` | Veterinarios activos (admin o recepción) |
+| POST | `/api/usuarios` | Crear usuario con rol (administrador) |
+| GET | `/api/usuarios/:id` | Ver la propia cuenta o cualquiera si es admin |
+| PUT | `/api/usuarios/:id` | Modificar rol (administrador) |
+| PATCH | `/api/usuarios/:id` | Modificar nombre y correo |
+| PATCH | `/api/usuarios/:id/desactivar` | Desactivar cuenta (administrador) |
+| GET | `/api/servicios` | Catálogo. Público: solo activos. Personal: también inactivos |
+| GET | `/api/servicios/:id` | Detalle con la misma regla de visibilidad |
+| POST | `/api/servicios` | Crear servicio (admin o recepción) |
+| PUT | `/api/servicios/:id` | Modificar servicio (admin o recepción) |
+| DELETE | `/api/servicios/:id` | Eliminar servicio (solo admin) |
+| GET | `/api/mascotas` | Mascotas propias o todas, según el rol |
+| POST | `/api/mascotas` | Registrar mascota |
+| PATCH | `/api/mascotas/:id` | Editar o desactivar mascota |
+| GET | `/api/citas` | Citas según rol |
+| POST | `/api/citas` | Agendar cita |
+| GET | `/api/citas/:id` | Detalle de una cita visible para el rol |
+| PATCH | `/api/citas/:id/estado` | Confirmar, atender o cancelar |
 
 Las rutas privadas requieren un JWT válido. Las operaciones de administración también comprueban el rol del usuario.
+
+`GET /api/servicios` y `GET /api/servicios/:id` aceptan una visita sin token. En ese caso la respuesta solo incluye servicios con `activo = true`. Un visitante no recibe los inactivos.
+
+Para editar mascotas, la cuenta `vet_app` en RDS necesita `GRANT UPDATE ON public.mascotas`. Ese permiso está anotado en `db/02-servicios-citas.sql` y debe aplicarse en la base antes de probar el formulario. No forma parte del arranque automático del servidor.
+
+El navegador de React (`http://localhost:5173`) debe estar permitido por CORS. `FRONTEND_URL` puede listar varios orígenes separados por coma. El código también acepta el Vite local.
+
+Los estados de cita que entiende PostgreSQL son `pendiente`, `confirmada`, `atendida` y `cancelada`. No existe un estado de propuesta de horario.
 
 ## Instalación
 

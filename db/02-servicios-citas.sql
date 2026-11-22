@@ -36,6 +36,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS citas_veterinario_hora_unica
     WHERE veterinario_id IS NOT NULL AND estado IN ('pendiente', 'confirmada');
 
 GRANT SELECT, INSERT ON public.mascotas TO vet_app;
+-- Editar y desactivar mascotas. Hay que aplicarlo en RDS antes de probar ese flujo.
+GRANT UPDATE ON public.mascotas TO vet_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.servicios TO vet_app;
 GRANT SELECT, INSERT, UPDATE ON public.citas TO vet_app;
 

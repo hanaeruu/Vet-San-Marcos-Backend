@@ -168,8 +168,39 @@ async function desactivarUsuario(req, res) {
   }
 }
 
+// Lista corta para confirmar citas. No incluye correos ni contraseñas.
+async function listarVeterinarios(req, res) {
+  const rol = req.usuario?.rol
+
+  if (rol !== 'admin' && rol !== 'recepcion') {
+    return res.status(403).json({
+      error: 'No tienes permiso para ver los veterinarios'
+    })
+  }
+
+  try {
+    const resultado = await db.query(`
+      SELECT id, nombre
+      FROM usuarios
+      WHERE rol = 'veterinario' AND activo = TRUE
+      ORDER BY nombre
+    `)
+
+    return res.status(200).json({
+      veterinarios: resultado.rows
+    })
+  } catch (error) {
+    console.error('Error al listar veterinarios:', error.code)
+
+    return res.status(500).json({
+      error: 'No se pudieron consultar los veterinarios'
+    })
+  }
+}
+
 module.exports = {
   listarUsuarios,
+  listarVeterinarios,
   modificarUsuario,
   desactivarUsuario
 }
