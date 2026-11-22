@@ -5,7 +5,8 @@ const {
   listarUsuarios,
   listarVeterinarios,
   modificarUsuario,
-  desactivarUsuario
+  desactivarUsuario,
+  activarUsuario
 } = require('../controllers/usuarios.controller')
 
 const {
@@ -37,6 +38,13 @@ router.patch(
   '/usuarios/:id/desactivar',
   verificarToken,
   desactivarUsuario
+)
+
+// Volver a activar un usuario sin borrar sus datos
+router.patch(
+  '/usuarios/:id/activar',
+  verificarToken,
+  activarUsuario
 )
 
 module.exports = router

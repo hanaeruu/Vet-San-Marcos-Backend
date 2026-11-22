@@ -404,10 +404,20 @@ const especificacion = {
       patch: {
         tags: ['Usuarios'],
         summary: 'Desactivar una cuenta',
-        description: 'Solo admin. No desactiva administradores ni la propia cuenta. No hay ruta para reactivar.',
+        description: 'Solo admin. No desactiva administradores ni la propia cuenta.',
         security: bearer,
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
         responses: { 200: { description: 'Cuenta desactivada' }, 400: error, 401: error, 403: error, 404: error, 500: error },
+      },
+    },
+    '/api/usuarios/{id}/activar': {
+      patch: {
+        tags: ['Usuarios'],
+        summary: 'Reactivar una cuenta',
+        description: 'Solo admin. Cambia activo a verdadero. No reactiva administradores ni modifica otros datos.',
+        security: bearer,
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: { 200: { description: 'Cuenta reactivada' }, 400: error, 401: error, 403: error, 404: error, 500: error },
       },
     },
     '/api/servicios': {

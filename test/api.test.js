@@ -30,6 +30,7 @@ const escenario = {
   solape: false,
   citaBloqueada: null,
   citaDetalle: null,
+  cuentaObjetivo: null,
   consultas: [],
 }
 
@@ -99,6 +100,23 @@ function despachar(sql, params = []) {
   }
   if (texto.includes('INSERT INTO citas')) {
     return { rowCount: 1, rows: [{ id: IDS.cita }] }
+  }
+  if (texto.startsWith('UPDATE usuarios') && texto.includes('SET activo =')) {
+    const objetivo = escenario.cuentaObjetivo
+    const activa = texto.includes('SET activo = TRUE')
+    if (!objetivo || objetivo.id !== params[0] || objetivo.rol === 'admin') {
+      return vacio()
+    }
+    return {
+      rowCount: 1,
+      rows: [{
+        id: objetivo.id,
+        nombre: objetivo.nombre,
+        correo: objetivo.correo,
+        rol: objetivo.rol,
+        activo: activa,
+      }],
+    }
   }
   return vacio()
 }
@@ -184,6 +202,7 @@ test.beforeEach(() => {
   escenario.solape = false
   escenario.citaBloqueada = null
   escenario.citaDetalle = null
+  escenario.cuentaObjetivo = null
   escenario.consultas = []
 })
 
@@ -210,6 +229,8 @@ test('Swagger y la especificación publican los endpoints reales', async () => {
     '/api/auth/login',
     '/api/auth/me',
     '/api/usuarios/veterinarios',
+    '/api/usuarios/{id}/activar',
+    '/api/usuarios/{id}/desactivar',
     '/api/servicios',
     '/api/mascotas/{id}',
     '/api/citas/{id}/estado',
@@ -396,4 +417,65 @@ test('un cliente no ve la cita de otro dueño', async () => {
 test('una ruta desconocida responde 404', async () => {
   const respuesta = await pedir('GET', '/api/no-existe')
   assert.equal(respuesta.status, 404)
+})
+
+test('un administrador reactiva una cuenta inactiva y la desactivación sigue igual', async () => {
+  const admin = usuario('admin')
+  escenario.usuario = admin
+  escenario.cuentaObjetivo = usuario('tecnico', {
+    id: IDS.tecnico,
+    nombre: 'Técnico EP3',
+    correo: 'tecnico.ep3.sanmarcos@example.test',
+    activo: false,
+  })
+  const token = tokenDe(admin)
+
+  const activada = await pedir('PATCH', `/api/usuarios/${IDS.tecnico}/activar`, { token })
+  assert.equal(activada.status, 200)
+  assert.equal(activada.json.usuario.activo, true)
+  assert.equal(activada.json.usuario.rol, 'tecnico')
+  assert.equal(activada.json.usuario.correo, 'tecnico.ep3.sanmarcos@example.test')
+
+  const cambio = escenario.consultas.find((item) => item.texto.includes('SET activo = TRUE'))
+  assert.deepEqual(cambio.params, [IDS.tecnico])
+  assert.equal(cambio.texto.includes('SET nombre'), false)
+  assert.equal(cambio.texto.includes('SET correo'), false)
+  assert.equal(cambio.texto.includes('SET rol'), false)
+
+  const desactivada = await pedir('PATCH', `/api/usuarios/${IDS.tecnico}/desactivar`, { token })
+  assert.equal(desactivada.status, 200)
+  assert.equal(desactivada.json.usuario.activo, false)
+  assert.equal(desactivada.json.usuario.rol, 'tecnico')
+})
+
+test('reactivar exige sesión, permiso y un usuario que no sea administrador', async () => {
+  const sinToken = await pedir('PATCH', `/api/usuarios/${IDS.tecnico}/activar`)
+  assert.equal(sinToken.status, 401)
+
+  const cliente = usuario('cliente')
+  escenario.usuario = cliente
+  const sinPermiso = await pedir('PATCH', `/api/usuarios/${IDS.tecnico}/activar`, {
+    token: tokenDe(cliente),
+  })
+  assert.equal(sinPermiso.status, 403)
+
+  const admin = usuario('admin')
+  escenario.usuario = admin
+  const token = tokenDe(admin)
+  const invalido = await pedir('PATCH', '/api/usuarios/no-es-uuid/activar', { token })
+  assert.equal(invalido.status, 400)
+
+  const inexistente = await pedir('PATCH', `/api/usuarios/${IDS.otro}/activar`, { token })
+  assert.equal(inexistente.status, 404)
+
+  const otroAdmin = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+  escenario.cuentaObjetivo = usuario('admin', { id: otroAdmin })
+  const administradora = await pedir('PATCH', `/api/usuarios/${otroAdmin}/activar`, { token })
+  assert.equal(administradora.status, 404)
+
+  const bajaAdmin = await pedir('PATCH', `/api/usuarios/${otroAdmin}/desactivar`, { token })
+  assert.equal(bajaAdmin.status, 404)
+
+  const propia = await pedir('PATCH', `/api/usuarios/${IDS.admin}/desactivar`, { token })
+  assert.equal(propia.status, 400)
 })
