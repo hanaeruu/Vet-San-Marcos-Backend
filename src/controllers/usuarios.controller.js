@@ -1,5 +1,6 @@
 
 const db = require('../config/db')
+const { siFaltaPermiso } = require('../utils/respuestaSql')
 
 // Obtiene los usuarios registrados
 async function listarUsuarios(req, res) {
@@ -102,6 +103,9 @@ async function modificarUsuario(req, res) {
       usuario: resultado.rows[0]
     })
   } catch (error) {
+    if (siFaltaPermiso(error, res)) {
+      return
+    }
     console.error('Error al modificar usuario:', error.code)
 
     return res.status(500).json({
@@ -160,6 +164,9 @@ async function desactivarUsuario(req, res) {
       usuario: resultado.rows[0]
     })
   } catch (error) {
+    if (siFaltaPermiso(error, res)) {
+      return
+    }
     console.error('Error al desactivar usuario:', error.code)
 
     return res.status(500).json({

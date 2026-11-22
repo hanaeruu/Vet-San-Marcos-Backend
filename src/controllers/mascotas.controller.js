@@ -39,6 +39,12 @@ exports.listarMascotas = async (req, res) => {
 }
 
 exports.crearMascota = async (req, res) => {
+  if (!['cliente', 'admin', 'recepcion'].includes(req.usuario?.rol)) {
+    return res.status(403).json({
+      error: 'No tienes permiso para registrar mascotas',
+    })
+  }
+
   const { nombre, especie, raza } = req.body || {}
   const razaLimpia = typeof raza === 'string' ? raza.trim() : ''
 

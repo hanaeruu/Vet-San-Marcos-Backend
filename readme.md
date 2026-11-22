@@ -1,139 +1,124 @@
 # Veterinaria San Marcos | Backend
 
-API REST desarrollada con Node.js, Express y PostgreSQL para la gestión de datos de Veterinaria San Marcos.
+API REST de la Evaluación 3. Express atiende las peticiones y PostgreSQL, en Amazon RDS, guarda usuarios, mascotas, servicios y citas. El proceso de Node se ejecuta en Amazon EC2.
 
-El proyecto utiliza Amazon EC2 para ejecutar el servidor y Amazon RDS para almacenar la información.
+React se conecta por un túnel SSH. En el computador de desarrollo la base de Axios es `http://127.0.0.1:3000/api`.
 
-## Tecnologías utilizadas
+## Tecnologías
 
-- Node.js
-- Express
-- PostgreSQL
-- Amazon EC2
-- Amazon RDS
-- JSON Web Token (JWT)
-- BCrypt
+- Node.js y Express
+- PostgreSQL (`pg`), con SSL y el certificado CA de RDS
+- JWT (HS256, 1 hora) y bcrypt
+- Swagger UI / OpenAPI 3
+- Amazon EC2 y Amazon RDS
 - Git y GitHub
 
-## Funcionalidades
-
-| Operación | Estado | Descripción |
-|---|---|---|
-| Tabla de usuarios | Listo | Tabla creada en PostgreSQL con correo único, roles y contraseña protegida mediante hash. |
-| Registro de usuarios | Listo | Permite registrar un cliente y su cuenta mediante una solicitud POST. |
-| Inicio de sesión | Listo | Comprueba las credenciales y entrega un JWT válido. |
-| Listar usuarios | En avance | Ruta GET implementada con autenticación y control de administrador. |
-| Modificar usuarios | En avance | Ruta PUT iniciada para modificar roles. Pendiente de pruebas y permisos SQL. |
-| Desactivar usuarios | En avance | Ruta PATCH iniciada para desactivar cuentas sin eliminarlas. Pendiente de pruebas y permisos SQL. |
-
-## Estructura del proyecto
+## Arquitectura
 
 ```text
-src/
-  app.js
-  config/
-    db.js
-  controllers/
-    auth.controller.js
-    usuarios.controller.js
-    mascotas.controller.js
-    saludo.controller.js
-  middleware/
-    verificarToken.js
-  routes/
-    auth.routes.js
-    usuarios.routes.js
-    mascotas.routes.js
-    saludo.routes.js
-server.js
-package.json
+React (Vite) --Axios + JWT--> Express en EC2 --pool pg (máx. 2)--> RDS
 ```
 
-## Endpoints
+`server.js` comprueba `SELECT 1` antes de abrir el puerto. Si la base no responde, el proceso termina y no acepta tráfico. El pool usa SSL con `rejectUnauthorized: true`, el archivo CA de `DB_CA_FILE` y un máximo de 2 conexiones.
 
-| Método | Ruta | Función |
-|---|---|---|
-| POST | `/api/auth/registro` | Registrar un dueño |
-| POST | `/api/auth/login` | Iniciar sesión y obtener JWT |
-| GET | `/api/auth/me` | Consultar la cuenta autenticada |
-| GET | `/api/usuarios` | Listar usuarios (administrador) |
-| GET | `/api/usuarios/veterinarios` | Veterinarios activos (admin o recepción) |
-| POST | `/api/usuarios` | Crear usuario con rol (administrador) |
-| GET | `/api/usuarios/:id` | Ver la propia cuenta o cualquiera si es admin |
-| PUT | `/api/usuarios/:id` | Modificar rol (administrador) |
-| PATCH | `/api/usuarios/:id` | Modificar nombre y correo |
-| PATCH | `/api/usuarios/:id/desactivar` | Desactivar cuenta (administrador) |
-| GET | `/api/servicios` | Catálogo. Público: solo activos. Personal: también inactivos |
-| GET | `/api/servicios/:id` | Detalle con la misma regla de visibilidad |
-| POST | `/api/servicios` | Crear servicio (admin o recepción) |
-| PUT | `/api/servicios/:id` | Modificar servicio (admin o recepción) |
-| DELETE | `/api/servicios/:id` | Eliminar servicio (solo admin) |
-| GET | `/api/mascotas` | Mascotas propias o todas, según el rol |
-| POST | `/api/mascotas` | Registrar mascota |
-| PATCH | `/api/mascotas/:id` | Editar o desactivar mascota |
-| GET | `/api/citas` | Citas según rol |
-| POST | `/api/citas` | Agendar cita |
-| GET | `/api/citas/:id` | Detalle de una cita visible para el rol |
-| PATCH | `/api/citas/:id/estado` | Confirmar, atender o cancelar |
-
-Las rutas privadas requieren un JWT válido. Las operaciones de administración también comprueban el rol del usuario.
-
-`GET /api/servicios` y `GET /api/servicios/:id` aceptan una visita sin token. En ese caso la respuesta solo incluye servicios con `activo = true`. Un visitante no recibe los inactivos.
-
-Para editar mascotas, la cuenta `vet_app` en RDS necesita `GRANT UPDATE ON public.mascotas`. Ese permiso está anotado en `db/02-servicios-citas.sql` y debe aplicarse en la base antes de probar el formulario. No forma parte del arranque automático del servidor.
-
-El navegador de React (`http://localhost:5173`) debe estar permitido por CORS. `FRONTEND_URL` puede listar varios orígenes separados por coma. El código también acepta el Vite local.
-
-Los estados de cita que entiende PostgreSQL son `pendiente`, `confirmada`, `atendida` y `cancelada`. No existe un estado de propuesta de horario.
+Las rutas viven en `src/routes`. Los controladores validan el cuerpo, el rol y traducen los códigos de PostgreSQL (`23505`, `23503`, `42501`) a respuestas HTTP. La contraseña no sale de la base y no se escribe en los registros.
 
 ## Instalación
 
-Se necesita Node.js compatible con la opción `--env-file`, acceso a PostgreSQL y las variables de configuración correspondientes.
+Se necesita Node.js 20 o superior, el archivo `.env` y el certificado CA de RDS. No hace falta instalar PostgreSQL en el computador.
 
-1. Clonar el repositorio.
-2. Instalar dependencias con `npm ci`.
-3. Crear un archivo `.env` con las variables privadas necesarias.
-4. Ejecutar `npm start`.
+```bash
+npm ci
+copy .env.example .env
+npm start
+```
 
-El servidor utiliza el puerto `3000` por defecto.
+En desarrollo:
+
+```bash
+npm run dev
+```
+
+El puerto por defecto es `3000`.
 
 ### Variables de entorno
 
-- `DB_HOST`
-- `DB_NAME`
-- `DB_USER`
-- `DB_PASSWORD`
-- `DB_PORT`
-- `JWT_SECRET`
-- `PORT` (opcional)
-
-Las credenciales se mantienen fuera del repositorio.
-
-La base de datos utilizada se encuentra en Amazon RDS y contiene las tablas `clientes`, `mascotas` y `usuarios`.
-
-## Comprobaciones realizadas
-
-| Comprobación | Resultado |
+| Variable | Uso |
 |---|---|
-| Registro de usuario | HTTP 201 |
-| Inicio de sesión correcto | HTTP 200 |
-| Contraseña incorrecta | HTTP 401 |
-| Ruta privada sin JWT | HTTP 401 |
-| Ruta privada con JWT falso | HTTP 401 |
-| Ruta privada con JWT válido | HTTP 200 |
-| Listado solicitado por un cliente | HTTP 403 |
+| `PORT` | Puerto HTTP. Si se omite, es 3000. |
+| `FRONTEND_URL` | Orígenes CORS separados por coma. También se acepta Vite en `localhost:5173` y `127.0.0.1:5173`. |
+| `JWT_SECRET` | Clave del token. Debe tener al menos 64 caracteres. |
+| `DB_HOST` | Host de RDS. |
+| `DB_PORT` | Puerto de PostgreSQL. Por defecto 5432. |
+| `DB_NAME` | Nombre de la base. |
+| `DB_USER` | Usuario de la aplicación, en este proyecto `vet_app`. |
+| `DB_PASSWORD` | Contraseña de esa cuenta. |
+| `DB_CA_FILE` | Ruta al certificado CA que usa el pool. |
 
-El registro de usuarios fue probado correctamente desde Postman, con respuesta HTTP 201. También se verificó que la cuenta quedó guardada en Amazon RDS y relacionada con su ficha de cliente.
+`.env.example` lista los nombres y no contiene secretos. El archivo `.env` no se versiona.
 
-El inicio de sesión con JWT y las rutas protegidas fueron comprobados mediante solicitudes HTTP. Las operaciones administrativas de listar, modificar y desactivar usuarios permanecen en avance.
+## Documentación de la API
 
-## Próximos pasos
+Con el servidor en marcha:
 
-- Completar y probar la gestión de usuarios.
-- Configurar los permisos SQL necesarios.
-- Documentar la estructura de la base de datos.
-- Incorporar Swagger.
-- Integrar la autenticación con el frontend React.
+- Swagger UI: `http://127.0.0.1:3000/api/docs`
+- OpenAPI JSON: `http://127.0.0.1:3000/api/openapi.json`
+
+La especificación está en `src/openapi/especificacion.js`. Describe parámetros, cuerpos, el esquema Bearer y los códigos HTTP de los endpoints que existen. Hasta que esta rama se despliegue en EC2, Swagger solo está en el código local.
+
+## Roles
+
+| Rol | Qué puede hacer |
+|---|---|
+| cliente | Ver y editar sus mascotas, pedir y cancelar sus citas, ver servicios activos. |
+| recepcion | Confirmar o cancelar citas, crear y editar servicios y mascotas, ver veterinarios activos. |
+| veterinario | Ver las citas que tiene asignadas y marcarlas atendidas. No registra mascotas. |
+| tecnico | Consultar la agenda. No crea citas ni cambia su estado. |
+| admin | Gestión de usuarios, servicios, mascotas y citas. |
+
+Un cliente que pide el listado de mascotas o de citas queda filtrado por `clienteId` del token. Ver la cita de otro dueño responde 403. Un JWT ausente, mal firmado, vencido, de una cuenta desactivada o con un rol distinto al de la base responde 401.
+
+## Citas
+
+Estados en PostgreSQL: `pendiente`, `confirmada`, `atendida` y `cancelada`. No existe una propuesta de horario.
+
+Al crear una cita con veterinario, o al confirmarla, la API abre una transacción, bloquea las reservas de ese veterinario y revisa si el intervalo se cruza con otra cita `pendiente` o `confirmada`. La duración sale de `servicios.duracion_min`. El intervalo es semiabierto: una cita de 30 minutos a las 10:00 deja libre las 10:30. Si hay cruce, la respuesta es 409 y se hace `ROLLBACK`. El índice único de la misma hora exacta sigue como respaldo.
+
+Transiciones:
+
+- `pendiente` a `confirmada`: admin o recepción, con un veterinario activo.
+- `confirmada` a `atendida`: el veterinario asignado o un admin.
+- `pendiente` o `confirmada` a `cancelada`: el dueño, admin o recepción.
+- Una cita atendida o cancelada no cambia de estado.
+
+El precio lo toma el servidor desde el servicio. El cliente no envía `veterinarioId` ni `clienteId`.
+
+## Servicios y mascotas
+
+`GET /api/servicios` y `GET /api/servicios/:id` aceptan una visita sin token y, en ese caso, solo devuelven filas con `activo = true`. El personal autenticado también ve los inactivos. La respuesta no incluye datos de dueños.
+
+Crear y modificar servicios: admin o recepción. Eliminar: solo admin. Si el servicio tiene citas, PostgreSQL responde con conflicto de llave foránea y la API lo traduce a 409.
+
+Registrar mascotas: cliente, admin o recepción. Veterinario y técnico reciben 403. El cliente solo actualiza sus propias mascotas.
+
+## Permisos SQL
+
+`db/02-servicios-citas.sql` crea el catálogo y las citas. `db/03-permisos-manual.sql` reúne los `GRANT` de `vet_app`. Ninguno de los dos lo ejecuta el servidor. Si una operación responde que la base todavía no permite el cambio, hay que revisar ese script y aplicarlo a mano en RDS, con un usuario administrador. No se abre desde esta entrega.
+
+## Comprobaciones
+
+```bash
+npm test
+npm run check
+```
+
+`npm test` usa un pool sustituto. No abre conexiones ni borra datos en RDS. Cubre validaciones, 401, 403, el filtro de mascotas del cliente, el catálogo público, el 409 por horario cruzado y la publicación de Swagger.
+
+La conexión real, el registro, el login, la sesión, las mascotas, el catálogo y el flujo de citas se probaron contra la API desplegada mediante el túnel. Esas pruebas manuales no se repiten aquí para no escribir en RDS.
+
+## Despliegue pendiente
+
+EC2 sigue con la versión que ya está en ejecución. Para publicar Swagger, la comprobación de conexión y el control de horarios hay que actualizar el proceso de esa instancia con esta rama, sin cambiar grupos de seguridad, credenciales ni el esquema desde este equipo.
 
 ## Integrantes | Grupo 9
 

@@ -1,4 +1,5 @@
 const db = require('../config/db')
+const { siFaltaPermiso } = require('../utils/respuestaSql')
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const rol = (req) => req.usuario?.rol
@@ -103,6 +104,7 @@ async function crearServicio(req, res) {
     if (err.code === '23505') {
       return res.status(409).json({ error: 'Ya existe un servicio con ese nombre' })
     }
+    if (siFaltaPermiso(err, res)) return
     console.error('Error al crear servicio:', err.code || err.message)
     return res.status(500).json({ error: 'No se pudo crear el servicio' })
   }
@@ -141,6 +143,7 @@ async function modificarServicio(req, res) {
     if (err.code === '23505') {
       return res.status(409).json({ error: 'Ya existe un servicio con ese nombre' })
     }
+    if (siFaltaPermiso(err, res)) return
     console.error('Error al modificar servicio:', err.code || err.message)
     return res.status(500).json({ error: 'No se pudo modificar el servicio' })
   }
@@ -174,6 +177,7 @@ async function eliminarServicio(req, res) {
         error: 'El servicio tiene citas asociadas; desactívalo en lugar de eliminarlo'
       })
     }
+    if (siFaltaPermiso(err, res)) return
     console.error('Error al eliminar servicio:', err.code || err.message)
     return res.status(500).json({ error: 'No se pudo eliminar el servicio' })
   }

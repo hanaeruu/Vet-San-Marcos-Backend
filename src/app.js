@@ -1,5 +1,7 @@
 const express = require('express')
 const cors = require('cors')
+const swaggerUi = require('swagger-ui-express')
+const especificacion = require('./openapi/especificacion')
 const saludoRoutes = require('./routes/saludo.routes')
 const mascotasRoutes = require('./routes/mascotas.routes')
 const authRoutes = require('./routes/auth.routes')
@@ -35,6 +37,13 @@ app.use(cors({
   }
 }))
 app.use(express.json({ limit: '16kb' }))
+app.get('/api/openapi.json', (req, res) => {
+  res.json(especificacion)
+})
+app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(especificacion, {
+  customSiteTitle: 'API Veterinaria San Marcos',
+  swaggerOptions: { persistAuthorization: true },
+}))
 app.use('/api', saludoRoutes)
 app.use('/api', mascotasRoutes)
 app.use('/api', authRoutes)

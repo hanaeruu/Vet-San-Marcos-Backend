@@ -1,0 +1,398 @@
+process.env.FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5173'
+process.env.JWT_SECRET = process.env.JWT_SECRET && process.env.JWT_SECRET.length >= 64
+  ? process.env.JWT_SECRET
+  : 'a'.repeat(64)
+
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const http = require('node:http')
+const jwt = require('jsonwebtoken')
+const db = require('../src/config/db')
+const app = require('../src/app')
+const especificacion = require('../src/openapi/especificacion')
+
+const IDS = {
+  admin: '11111111-1111-4111-8111-111111111111',
+  cliente: '22222222-2222-4222-8222-222222222222',
+  otro: '33333333-3333-4333-8333-333333333333',
+  recepcion: '44444444-4444-4444-8444-444444444444',
+  veterinario: '55555555-5555-4555-8555-555555555555',
+  tecnico: '66666666-6666-4666-8666-666666666666',
+  inactivo: '77777777-7777-4777-8777-777777777777',
+  ficha: '88888888-8888-4888-8888-888888888888',
+  cita: '99999999-9999-4999-8999-999999999999',
+  servicio: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  mascota: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+}
+
+const escenario = {
+  usuario: null,
+  solape: false,
+  citaBloqueada: null,
+  citaDetalle: null,
+  consultas: [],
+}
+
+function vacio() {
+  return { rowCount: 0, rows: [] }
+}
+
+function filaUsuario(usuario) {
+  return {
+    id: usuario.id,
+    cliente_id: usuario.clienteId,
+    nombre: usuario.nombre,
+    correo: usuario.correo,
+    rol: usuario.rol,
+    activo: usuario.activo,
+  }
+}
+
+function despachar(sql, params = []) {
+  const texto = String(sql).replace(/\s+/g, ' ').trim()
+  escenario.consultas.push({ texto, params })
+
+  if (texto === 'BEGIN' || texto === 'COMMIT' || texto === 'ROLLBACK') {
+    return vacio()
+  }
+  if (texto.includes('pg_advisory_xact_lock')) {
+    return { rowCount: 1, rows: [{}] }
+  }
+  if (texto.includes('duracion_min FROM servicios')) {
+    return { rowCount: 1, rows: [{ duracion_min: 60 }] }
+  }
+  if (texto.includes('tstzrange')) {
+    return escenario.solape
+      ? { rowCount: 1, rows: [{ id: 'solape' }] }
+      : vacio()
+  }
+  if (texto.includes('SELECT 1 FROM usuarios')) {
+    return { rowCount: 1, rows: [{}] }
+  }
+  if (
+    texto.includes('FROM usuarios')
+    && texto.includes('WHERE id = $1')
+    && texto.startsWith('SELECT')
+    && !texto.includes('contrasena_hash')
+  ) {
+    const usuario = escenario.usuario
+    if (!usuario || usuario.id !== params[0]) {
+      return vacio()
+    }
+    return { rowCount: 1, rows: [filaUsuario(usuario)] }
+  }
+  if (texto.includes('FOR UPDATE')) {
+    return escenario.citaBloqueada
+      ? { rowCount: 1, rows: [escenario.citaBloqueada] }
+      : vacio()
+  }
+  if (texto.includes('FROM citas c') && texto.includes('WHERE c.id = $1')) {
+    return escenario.citaDetalle
+      ? { rowCount: 1, rows: [escenario.citaDetalle] }
+      : vacio()
+  }
+  if (texto.includes('FROM mascotas')) {
+    return vacio()
+  }
+  if (texto.includes('FROM servicios')) {
+    return vacio()
+  }
+  if (texto.includes('INSERT INTO citas')) {
+    return { rowCount: 1, rows: [{ id: IDS.cita }] }
+  }
+  return vacio()
+}
+
+db.usarPool({
+  query: (sql, params) => Promise.resolve(despachar(sql, params)),
+  connect: () => Promise.resolve({
+    query: (sql, params) => Promise.resolve(despachar(sql, params)),
+    release() {},
+  }),
+})
+
+function tokenDe(usuario, opciones = {}) {
+  return jwt.sign({ rol: usuario.rol }, process.env.JWT_SECRET, {
+    algorithm: 'HS256',
+    subject: usuario.id,
+    expiresIn: opciones.expiresIn || '1h',
+    issuer: 'vet-san-marcos-api',
+    audience: 'vet-san-marcos',
+  })
+}
+
+function usuario(rol, extra = {}) {
+  return {
+    id: IDS[rol] || IDS.admin,
+    clienteId: rol === 'cliente' ? IDS.ficha : null,
+    nombre: rol,
+    correo: `${rol}@sanmarcos.cl`,
+    rol,
+    activo: true,
+    ...extra,
+  }
+}
+
+function pedir(method, path, { token, body, raw } = {}) {
+  return new Promise((resolve, reject) => {
+    const servidor = app.listen(0, '127.0.0.1', () => {
+      const { port } = servidor.address()
+      const contenido = raw !== undefined ? raw : (body !== undefined ? JSON.stringify(body) : null)
+      const req = http.request({
+        hostname: '127.0.0.1',
+        port,
+        path,
+        method,
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(contenido !== null ? {
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(contenido),
+          } : {}),
+        },
+      }, (res) => {
+        const trozos = []
+        res.on('data', (trozo) => trozos.push(trozo))
+        res.on('end', () => {
+          servidor.close()
+          const texto = Buffer.concat(trozos).toString('utf8')
+          let json = null
+          if (texto) {
+            try {
+              json = JSON.parse(texto)
+            } catch {
+              json = null
+            }
+          }
+          resolve({ status: res.statusCode, json, texto })
+        })
+      })
+      req.on('error', (error) => {
+        servidor.close()
+        reject(error)
+      })
+      if (contenido !== null) {
+        req.write(contenido)
+      }
+      req.end()
+    })
+  })
+}
+
+test.beforeEach(() => {
+  escenario.usuario = null
+  escenario.solape = false
+  escenario.citaBloqueada = null
+  escenario.citaDetalle = null
+  escenario.consultas = []
+})
+
+test('el registro y el login rechazan un cuerpo incompleto', async () => {
+  const registro = await pedir('POST', '/api/auth/registro', { body: {} })
+  const login = await pedir('POST', '/api/auth/login', { body: { correo: 'a@b.cl' } })
+  assert.equal(registro.status, 400)
+  assert.equal(login.status, 400)
+})
+
+test('un JSON mal formado responde 400', async () => {
+  const respuesta = await pedir('POST', '/api/auth/login', { raw: '{' })
+  assert.equal(respuesta.status, 400)
+  assert.equal(respuesta.json.error, 'JSON invalido')
+})
+
+test('Swagger y la especificación publican los endpoints reales', async () => {
+  const pagina = await pedir('GET', '/api/docs/')
+  const documento = await pedir('GET', '/api/openapi.json')
+  assert.equal(pagina.status, 200)
+  assert.match(pagina.texto, /swagger/i)
+  assert.equal(documento.status, 200)
+  for (const ruta of [
+    '/api/auth/login',
+    '/api/auth/me',
+    '/api/usuarios/veterinarios',
+    '/api/servicios',
+    '/api/mascotas/{id}',
+    '/api/citas/{id}/estado',
+  ]) {
+    assert.ok(documento.json.paths[ruta], ruta)
+    assert.ok(especificacion.paths[ruta], ruta)
+  }
+  assert.equal(documento.json.components.securitySchemes.bearerAuth.scheme, 'bearer')
+})
+
+test('un token ausente, falso, vencido o de usuario inactivo no entra', async () => {
+  const sinToken = await pedir('GET', '/api/auth/me')
+  const falso = await pedir('GET', '/api/auth/me', { token: 'no-es-un-jwt' })
+
+  const vencido = tokenDe(usuario('admin'), { expiresIn: '-10s' })
+  const sesionVencida = await pedir('GET', '/api/auth/me', { token: vencido })
+
+  const cuenta = usuario('inactivo', { id: IDS.inactivo, activo: false, rol: 'cliente' })
+  escenario.usuario = cuenta
+  const apagada = await pedir('GET', '/api/auth/me', { token: tokenDe(cuenta) })
+
+  assert.equal(sinToken.status, 401)
+  assert.equal(falso.status, 401)
+  assert.equal(sesionVencida.status, 401)
+  assert.equal(apagada.status, 401)
+  assert.equal(apagada.json.error, 'Acceso no autorizado')
+})
+
+test('si el rol del token no coincide con la base, la sesión se rechaza', async () => {
+  const cuenta = usuario('cliente')
+  escenario.usuario = cuenta
+  const token = jwt.sign({ rol: 'admin' }, process.env.JWT_SECRET, {
+    algorithm: 'HS256',
+    subject: cuenta.id,
+    expiresIn: '1h',
+    issuer: 'vet-san-marcos-api',
+    audience: 'vet-san-marcos',
+  })
+  const respuesta = await pedir('GET', '/api/usuarios', { token })
+  assert.equal(respuesta.status, 401)
+})
+
+test('un cliente no administra usuarios ni ve la cuenta de otro dueño', async () => {
+  const cuenta = usuario('cliente')
+  escenario.usuario = cuenta
+  const token = tokenDe(cuenta)
+  const listado = await pedir('GET', '/api/usuarios', { token })
+  const ajena = await pedir('GET', `/api/usuarios/${IDS.otro}`, { token })
+  assert.equal(listado.status, 403)
+  assert.equal(ajena.status, 403)
+})
+
+test('el listado de mascotas de un cliente queda filtrado por su ficha', async () => {
+  const cuenta = usuario('cliente')
+  escenario.usuario = cuenta
+  const respuesta = await pedir('GET', '/api/mascotas', { token: tokenDe(cuenta) })
+  const consulta = escenario.consultas.find((item) => item.texto.includes('FROM mascotas'))
+  assert.equal(respuesta.status, 200)
+  assert.deepEqual(consulta.params, [IDS.ficha])
+})
+
+test('veterinario y técnico no registran mascotas', async () => {
+  for (const rol of ['veterinario', 'tecnico']) {
+    const cuenta = usuario(rol)
+    escenario.usuario = cuenta
+    const respuesta = await pedir('POST', '/api/mascotas', {
+      token: tokenDe(cuenta),
+      body: { nombre: 'Luna', especie: 'Canino', clienteId: IDS.ficha },
+    })
+    assert.equal(respuesta.status, 403)
+  }
+})
+
+test('el catálogo público pide solo servicios activos', async () => {
+  const publico = await pedir('GET', '/api/servicios')
+  const consultaPublica = escenario.consultas.find((item) => item.texto.includes('FROM servicios'))
+  assert.equal(publico.status, 200)
+  assert.equal(consultaPublica.params[0], false)
+
+  escenario.consultas = []
+  const cuenta = usuario('admin')
+  escenario.usuario = cuenta
+  const privado = await pedir('GET', '/api/servicios', { token: tokenDe(cuenta) })
+  const consultaPrivada = escenario.consultas.find((item) => item.texto.includes('FROM servicios'))
+  assert.equal(privado.status, 200)
+  assert.equal(consultaPrivada.params[0], true)
+})
+
+test('recepción no elimina servicios y un cliente no los crea', async () => {
+  escenario.usuario = usuario('recepcion')
+  const borrado = await pedir('DELETE', `/api/servicios/${IDS.servicio}`, {
+    token: tokenDe(escenario.usuario),
+  })
+  escenario.usuario = usuario('cliente')
+  const creado = await pedir('POST', '/api/servicios', {
+    token: tokenDe(escenario.usuario),
+    body: { nombre: 'Control', precio: 1000, duracionMin: 15 },
+  })
+  assert.equal(borrado.status, 403)
+  assert.equal(creado.status, 403)
+})
+
+test('un cliente no elige veterinario al pedir hora', async () => {
+  const cuenta = usuario('cliente')
+  escenario.usuario = cuenta
+  const respuesta = await pedir('POST', '/api/citas', {
+    token: tokenDe(cuenta),
+    body: {
+      mascotaId: IDS.mascota,
+      servicioId: IDS.servicio,
+      fechaHora: '2026-12-20T15:00:00.000Z',
+      veterinarioId: IDS.veterinario,
+    },
+  })
+  assert.equal(respuesta.status, 400)
+})
+
+test('un técnico no agenda citas', async () => {
+  const cuenta = usuario('tecnico')
+  escenario.usuario = cuenta
+  const respuesta = await pedir('POST', '/api/citas', {
+    token: tokenDe(cuenta),
+    body: {
+      clienteId: IDS.ficha,
+      mascotaId: IDS.mascota,
+      servicioId: IDS.servicio,
+      fechaHora: '2026-12-20T15:00:00.000Z',
+    },
+  })
+  assert.equal(respuesta.status, 403)
+})
+
+test('crear una cita sobre el horario de un veterinario responde 409 y revierte la transacción', async () => {
+  const cuenta = usuario('recepcion')
+  escenario.usuario = cuenta
+  escenario.solape = true
+  const respuesta = await pedir('POST', '/api/citas', {
+    token: tokenDe(cuenta),
+    body: {
+      clienteId: IDS.ficha,
+      mascotaId: IDS.mascota,
+      servicioId: IDS.servicio,
+      veterinarioId: IDS.veterinario,
+      fechaHora: '2026-12-20T15:00:00.000Z',
+    },
+  })
+  assert.equal(respuesta.status, 409)
+  assert.match(respuesta.json.error, /horario/)
+  assert.ok(escenario.consultas.some((item) => item.texto === 'ROLLBACK'))
+  assert.equal(escenario.consultas.some((item) => item.texto.includes('INSERT INTO citas')), false)
+})
+
+test('no se cancela una cita ya atendida', async () => {
+  const cuenta = usuario('admin')
+  escenario.usuario = cuenta
+  escenario.citaBloqueada = {
+    cliente_id: IDS.ficha,
+    veterinario_id: IDS.veterinario,
+    estado: 'atendida',
+    fecha_hora: '2026-12-20T15:00:00.000Z',
+    duracion_min: 30,
+  }
+  const respuesta = await pedir('PATCH', `/api/citas/${IDS.cita}/estado`, {
+    token: tokenDe(cuenta),
+    body: { estado: 'cancelada' },
+  })
+  assert.equal(respuesta.status, 409)
+  assert.ok(escenario.consultas.some((item) => item.texto === 'ROLLBACK'))
+})
+
+test('un cliente no ve la cita de otro dueño', async () => {
+  const cuenta = usuario('cliente')
+  escenario.usuario = cuenta
+  escenario.citaDetalle = {
+    id: IDS.cita,
+    clienteId: IDS.otro,
+    veterinarioId: null,
+  }
+  const respuesta = await pedir('GET', `/api/citas/${IDS.cita}`, { token: tokenDe(cuenta) })
+  assert.equal(respuesta.status, 403)
+})
+
+test('una ruta desconocida responde 404', async () => {
+  const respuesta = await pedir('GET', '/api/no-existe')
+  assert.equal(respuesta.status, 404)
+})

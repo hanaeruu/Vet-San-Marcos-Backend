@@ -1,4 +1,5 @@
 const db = require('../config/db')
+const { siFaltaPermiso } = require('../utils/respuestaSql')
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ESTADOS = ['pendiente', 'confirmada', 'atendida', 'cancelada']
@@ -17,6 +18,25 @@ const BASE = `
   JOIN mascotas m ON m.id = c.mascota_id
   JOIN servicios s ON s.id = c.servicio_id
   JOIN clientes cl ON cl.id = c.cliente_id`
+
+// Intervalo semiabierto: la hora de término no bloquea la cita siguiente.
+const CONSULTA_SOLAPE = `
+  SELECT c.id
+  FROM citas c
+  JOIN servicios s ON s.id = c.servicio_id
+  WHERE c.veterinario_id = $1::uuid
+    AND c.estado IN ('pendiente', 'confirmada')
+    AND ($4::uuid IS NULL OR c.id <> $4::uuid)
+    AND tstzrange(
+          c.fecha_hora,
+          c.fecha_hora + (s.duracion_min * INTERVAL '1 minute'),
+          '[)'
+        ) && tstzrange(
+          $2::timestamptz,
+          $2::timestamptz + ($3::int * INTERVAL '1 minute'),
+          '[)'
+        )
+  LIMIT 1`
 
 // Quién puede ver una cita concreta
 function puedeVer(req, cita) {
@@ -121,9 +141,43 @@ async function crearCita(req, res) {
     return res.status(400).json({ error: 'La fecha de la cita debe ser futura' })
   }
 
+  let conexion
+
   try {
+    conexion = await db.connect()
+    await conexion.query('BEGIN')
+
+    if (veterinarioId) {
+      // Serializa las reservas del mismo veterinario dentro de la transacción.
+      await conexion.query(
+        'SELECT pg_advisory_xact_lock(hashtext($1::text)::bigint)',
+        [veterinarioId]
+      )
+
+      const servicio = await conexion.query(
+        'SELECT duracion_min FROM servicios WHERE id = $1::uuid AND activo = TRUE',
+        [servicioId]
+      )
+
+      if (servicio.rowCount > 0) {
+        const solape = await conexion.query(CONSULTA_SOLAPE, [
+          veterinarioId,
+          fecha.toISOString(),
+          servicio.rows[0].duracion_min,
+          null,
+        ])
+
+        if (solape.rowCount > 0) {
+          await conexion.query('ROLLBACK')
+          return res.status(409).json({
+            error: 'El veterinario ya tiene una cita en ese horario',
+          })
+        }
+      }
+    }
+
     // El precio sale del servicio; la mascota debe ser del cliente
-    const resultado = await db.query(`
+    const resultado = await conexion.query(`
       INSERT INTO citas (cliente_id, mascota_id, servicio_id, veterinario_id,
                          fecha_hora, motivo, precio)
       SELECT m.cliente_id, m.id, s.id, v.id, $4::timestamptz, $5::text, s.precio
@@ -139,19 +193,36 @@ async function crearCita(req, res) {
         motivo ? motivo.trim() : null, veterinarioId || null])
 
     if (resultado.rowCount === 0) {
+      await conexion.query('ROLLBACK')
       return res.status(400).json({
         error: 'La mascota, el servicio o el veterinario no son válidos para esta cita'
       })
     }
 
-    const detalle = await db.query(`${BASE} WHERE c.id = $1`, [resultado.rows[0].id])
+    await conexion.query('COMMIT')
+    const detalle = await conexion.query(`${BASE} WHERE c.id = $1`, [resultado.rows[0].id])
     return res.status(201).json(detalle.rows[0])
   } catch (error) {
+    if (conexion) {
+      try {
+        await conexion.query('ROLLBACK')
+      } catch {
+        // La conexión podría haberse interrumpido
+      }
+    }
+
     if (error.code === '23505') {
       return res.status(409).json({ error: 'El veterinario ya tiene una cita a esa hora' })
     }
+    if (siFaltaPermiso(error, res)) {
+      return
+    }
     console.error('Error al crear cita:', error.code || error.message)
     return res.status(500).json({ error: 'No se pudo crear la cita' })
+  } finally {
+    if (conexion) {
+      conexion.release()
+    }
   }
 }
 
@@ -179,8 +250,12 @@ async function cambiarEstado(req, res) {
     await conexion.query('BEGIN')
 
     const actual = await conexion.query(`
-      SELECT cliente_id, veterinario_id, estado
-      FROM citas WHERE id = $1 FOR UPDATE
+      SELECT c.cliente_id, c.veterinario_id, c.estado,
+             c.fecha_hora, s.duracion_min
+      FROM citas c
+      JOIN servicios s ON s.id = c.servicio_id
+      WHERE c.id = $1
+      FOR UPDATE OF c
     `, [id])
 
     if (actual.rowCount === 0) {
@@ -239,6 +314,25 @@ async function cambiarEstado(req, res) {
         await conexion.query('ROLLBACK')
         return res.status(400).json({ error: 'El veterinario no es válido' })
       }
+
+      await conexion.query(
+        'SELECT pg_advisory_xact_lock(hashtext($1::text)::bigint)',
+        [veterinario]
+      )
+
+      const solape = await conexion.query(CONSULTA_SOLAPE, [
+        veterinario,
+        cita.fecha_hora,
+        cita.duracion_min,
+        id,
+      ])
+
+      if (solape.rowCount > 0) {
+        await conexion.query('ROLLBACK')
+        return res.status(409).json({
+          error: 'El veterinario ya tiene una cita en ese horario',
+        })
+      }
     }
 
     await conexion.query(`
@@ -268,6 +362,9 @@ async function cambiarEstado(req, res) {
 
     if (error.code === '23505') {
       return res.status(409).json({ error: 'El veterinario ya tiene una cita a esa hora' })
+    }
+    if (siFaltaPermiso(error, res)) {
+      return
     }
 
     console.error('Error al cambiar estado:', error.code || error.message)

@@ -1,5 +1,6 @@
 const db = require('../config/db')
 const bcrypt = require('bcryptjs')
+const { siFaltaPermiso } = require('../utils/respuestaSql')
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const CORREO = /^\S+@\S+\.\S+$/
@@ -134,6 +135,10 @@ async function modificarDatos(req, res) {
       })
     }
 
+    if (siFaltaPermiso(error, res)) {
+      return
+    }
+
     console.error('Error al modificar datos:', error.code || error.message)
 
     return res.status(500).json({
@@ -235,6 +240,10 @@ async function crearUsuario(req, res) {
       return res.status(409).json({
         error: 'Este correo ya está registrado'
       })
+    }
+
+    if (siFaltaPermiso(error, res)) {
+      return
     }
 
     console.error('Error al crear usuario:', error.code || error.message)
