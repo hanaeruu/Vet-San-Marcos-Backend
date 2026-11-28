@@ -1,7 +1,8 @@
 const express = require('express')
 const cors = require('cors')
 const swaggerUi = require('swagger-ui-express')
-const especificacion = require('./openapi/especificacion')
+const base = require('./openapi/especificacion')
+const SIN_VERSION = ['/api/saludo']
 const saludoRoutes = require('./routes/saludo.routes')
 const mascotasRoutes = require('./routes/mascotas.routes')
 const authRoutes = require('./routes/auth.routes')
@@ -23,6 +24,18 @@ function origenPermitido(origin) {
 
   const locales = ['http://localhost:5173', 'http://127.0.0.1:5173']
   return configurados.includes(origin) || locales.includes(origin)
+}
+
+const especificacion = {
+  ...base,
+  paths: Object.fromEntries(
+    Object.entries(base.paths).map(([ruta, def]) => {
+      if (SIN_VERSION.includes(ruta) || ruta.startsWith('/api/v1/')) {
+        return [ruta, def]
+      }
+      return [ruta.replace(/^\/api\//, '/api/v1/'), def]
+    })
+  ),
 }
 
 const app = express()
