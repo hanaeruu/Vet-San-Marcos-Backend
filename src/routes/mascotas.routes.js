@@ -1,8 +1,9 @@
-const express = require('express')
-const router = express.Router()
-const mascotasController = require('../controllers/mascotas.controller')
+const router = require('express').Router()
+const { verificarToken } = require('../middleware/verificarToken')
+const controlador = require('../controllers/mascotas.controller')
 
-router.get('/mascotas', mascotasController.listarMascotas)
-router.post('/mascotas', mascotasController.crearMascota)
+router.get('/v1/mascotas', verificarToken, controlador.listarMascotas)
+router.post('/v1/mascotas', verificarToken, controlador.crearMascota)
+router.patch('/v1/mascotas/:id', verificarToken, controlador.actualizarMascota)
 
 module.exports = router

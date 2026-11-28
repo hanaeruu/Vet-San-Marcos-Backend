@@ -1,5 +1,6 @@
 
 const db = require('../config/db')
+const { siFaltaPermiso } = require('../utils/respuestaSql')
 
 // Obtiene los usuarios registrados
 async function listarUsuarios(req, res) {
@@ -102,6 +103,9 @@ async function modificarUsuario(req, res) {
       usuario: resultado.rows[0]
     })
   } catch (error) {
+    if (siFaltaPermiso(error, res)) {
+      return
+    }
     console.error('Error al modificar usuario:', error.code)
 
     return res.status(500).json({
@@ -160,6 +164,9 @@ async function desactivarUsuario(req, res) {
       usuario: resultado.rows[0]
     })
   } catch (error) {
+    if (siFaltaPermiso(error, res)) {
+      return
+    }
     console.error('Error al desactivar usuario:', error.code)
 
     return res.status(500).json({
@@ -168,8 +175,92 @@ async function desactivarUsuario(req, res) {
   }
 }
 
+async function activarUsuario(req, res) {
+  // Solo un administrador puede volver a activar cuentas
+  if (req.usuario?.rol !== 'admin') {
+    return res.status(403).json({
+      error: 'No tienes permiso para activar usuarios'
+    })
+  }
+
+  const { id } = req.params
+
+  const uuidValido =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+  if (!uuidValido.test(id)) {
+    return res.status(400).json({
+      error: 'Identificador de usuario inválido'
+    })
+  }
+
+  try {
+    // Reactivar sin tocar nombre, correo ni rol.
+    // Las cuentas administradoras quedan fuera, igual que al desactivar.
+    const resultado = await db.query(`
+      UPDATE usuarios
+      SET activo = TRUE
+      WHERE id = $1
+        AND rol <> 'admin'
+      RETURNING id, nombre, correo, rol, activo
+    `, [id])
+
+    if (resultado.rowCount === 0) {
+      return res.status(404).json({
+        error: 'Usuario no encontrado o no se puede activar'
+      })
+    }
+
+    return res.status(200).json({
+      mensaje: 'Usuario activado correctamente',
+      usuario: resultado.rows[0]
+    })
+  } catch (error) {
+    if (siFaltaPermiso(error, res)) {
+      return
+    }
+    console.error('Error al activar usuario:', error.code)
+
+    return res.status(500).json({
+      error: 'No se pudo activar el usuario'
+    })
+  }
+}
+
+// Lista corta para confirmar citas. No incluye correos ni contraseñas.
+async function listarVeterinarios(req, res) {
+  const rol = req.usuario?.rol
+
+  if (rol !== 'admin' && rol !== 'recepcion') {
+    return res.status(403).json({
+      error: 'No tienes permiso para ver los veterinarios'
+    })
+  }
+
+  try {
+    const resultado = await db.query(`
+      SELECT id, nombre
+      FROM usuarios
+      WHERE rol = 'veterinario' AND activo = TRUE
+      ORDER BY nombre
+    `)
+
+    return res.status(200).json({
+      veterinarios: resultado.rows
+    })
+  } catch (error) {
+    console.error('Error al listar veterinarios:', error.code)
+
+    return res.status(500).json({
+      error: 'No se pudieron consultar los veterinarios'
+    })
+  }
+}
+
 module.exports = {
   listarUsuarios,
+  listarVeterinarios,
   modificarUsuario,
-  desactivarUsuario
+  desactivarUsuario,
+  activarUsuario
 }

@@ -1,0 +1,21 @@
+[Unit]
+Description=API Veterinaria San Marcos
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/vet-san-marcos-backend
+Environment=HOST=127.0.0.1
+ExecStart=/home/ubuntu/.nvm/versions/node/v22.23.4/bin/node --env-file=.env server.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=vet-san-marcos
+
+[Install]
+WantedBy=multi-user.target
