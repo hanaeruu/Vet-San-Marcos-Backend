@@ -226,17 +226,17 @@ test('Swagger y la especificación publican los endpoints reales', async () => {
   assert.match(pagina.texto, /swagger/i)
   assert.equal(documento.status, 200)
   for (const ruta of [
-    '/api/auth/login',
-    '/api/auth/me',
-    '/api/usuarios/veterinarios',
-    '/api/usuarios/{id}/activar',
-    '/api/usuarios/{id}/desactivar',
-    '/api/servicios',
-    '/api/mascotas/{id}',
-    '/api/citas/{id}/estado',
+    '/api/v1/auth/login',
+    '/api/v1/auth/me',
+    '/api/v1/usuarios/veterinarios',
+    '/api/v1/usuarios/{id}/activar',
+    '/api/v1/usuarios/{id}/desactivar',
+    '/api/v1/servicios',
+    '/api/v1/mascotas/{id}',
+    '/api/v1/citas/{id}/estado',
+    '/api/saludo',
   ]) {
     assert.ok(documento.json.paths[ruta], ruta)
-    assert.ok(especificacion.paths[ruta], ruta)
   }
   assert.equal(documento.json.components.securitySchemes.bearerAuth.scheme, 'bearer')
   assert.equal(documento.json.servers[0].url, '/')
@@ -478,4 +478,17 @@ test('reactivar exige sesión, permiso y un usuario que no sea administrador', a
 
   const propia = await pedir('PATCH', `/api/usuarios/${IDS.admin}/desactivar`, { token })
   assert.equal(propia.status, 400)
+})
+
+test('las rutas /api/v1 responden igual que las rutas heredadas /api', async () => {
+  const publico = await pedir('GET', '/api/v1/servicios')
+  const legado = await pedir('GET', '/api/servicios')
+  assert.equal(publico.status, 200)
+  assert.equal(legado.status, 200)
+  assert.equal(publico.texto, legado.texto)
+
+  const sinTokenV1 = await pedir('GET', '/api/v1/auth/me')
+  const sinToken = await pedir('GET', '/api/auth/me')
+  assert.equal(sinTokenV1.status, 401)
+  assert.equal(sinToken.status, 401)
 })

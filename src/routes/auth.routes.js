@@ -3,10 +3,10 @@ const authController = require('../controllers/auth.controller')
 const { verificarToken } = require('../middleware/verificarToken')
 
 // Crear cuenta
-router.post('/v1/auth/registro', authController.registrarUsuario)
+router.post('/auth/registro', authController.registrarUsuario)
 
 // Iniciar sesión y obtener JWT
-router.post('/v1/auth/login', authController.iniciarSesion)
+router.post('/auth/login', authController.iniciarSesion)
 
 // Consultar mi cuenta, requiere JWT válido
 router.get('/auth/me', verificarToken, (req, res) => {

@@ -2,7 +2,7 @@ const express = require('express')
 const cors = require('cors')
 const swaggerUi = require('swagger-ui-express')
 const base = require('./openapi/especificacion')
-const SIN_VERSION = ['/api/saludo']
+const SIN_VERSION = ['/api/saludo', '/api/v1/saludo']
 const saludoRoutes = require('./routes/saludo.routes')
 const mascotasRoutes = require('./routes/mascotas.routes')
 const authRoutes = require('./routes/auth.routes')
@@ -26,6 +26,7 @@ function origenPermitido(origin) {
   return configurados.includes(origin) || locales.includes(origin)
 }
 
+// La especificación principal usa /api/v1. El saludo sigue disponible sin versión.
 const especificacion = {
   ...base,
   paths: Object.fromEntries(
@@ -57,12 +58,22 @@ app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(especificacion, {
   customSiteTitle: 'API Veterinaria San Marcos',
   swaggerOptions: { persistAuthorization: true },
 }))
-app.use('/api', saludoRoutes)
-app.use('/api', mascotasRoutes)
-app.use('/api', authRoutes)
-app.use('/api', usuariosRoutes)
-app.use('/api', serviciosRoutes)
-app.use('/api', citasRoutes)
+
+const routers = [
+  saludoRoutes,
+  mascotasRoutes,
+  authRoutes,
+  usuariosRoutes,
+  serviciosRoutes,
+  citasRoutes,
+]
+
+// Rutas versionadas y compatibilidad temporal con /api para despliegues previos.
+for (const router of routers) {
+  app.use('/api/v1', router)
+  app.use('/api', router)
+}
+
 app.use((req, res) => {
   res.status(404).json({ error: 'Ruta no encontrada' })
 })
