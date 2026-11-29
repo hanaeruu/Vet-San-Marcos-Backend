@@ -193,6 +193,8 @@ async function verificarEsquema() {
     'ficha_clinica',
     'atencion_clinica',
     'atencion_clinica_revision',
+    'vacuna_aplicacion',
+    'vacuna_aplicacion_revision',
   ]
   for (const t of tablas) {
     const r = await db.query(
@@ -437,6 +439,43 @@ async function flujos({ mascotaId }) {
     ok('cliente propia mascota', '200')
   } else {
     falla('cliente ficha', String(duenoFicha.status))
+  }
+
+  const fechaVac = new Date().toISOString().slice(0, 10)
+  const regVac = await request('POST', `/api/mascotas/${mascotaId}/vacunas`, {
+    token: tokenVet,
+    body: {
+      nombreVacuna: `Prueba integración ${Date.now()}`,
+      fechaAplicacion: fechaVac,
+      proximaDosis: franjas?.[2]?.fechaHora?.slice(0, 10) || fechaVac,
+      citaId,
+    },
+  })
+  if (regVac.status === 201) {
+    ok('registrar vacuna', regVac.json.id)
+  } else {
+    falla('registrar vacuna', regVac.json?.error || regVac.status)
+  }
+
+  const histVac = await request('GET', `/api/mascotas/${mascotaId}/vacunas`, { token: tokenVet })
+  if (histVac.status === 200 && histVac.json.historial?.length >= 1) {
+    ok('historial vacunas', `${histVac.json.historial.length} registro(s)`)
+  } else {
+    falla('historial vacunas', String(histVac.status))
+  }
+
+  const proxVac = await request('GET', '/api/vacunas/proximas', { token: tokenVet })
+  if (proxVac.status === 200 && proxVac.json.todos) {
+    ok('próximas vacunas vet', 'panel')
+  } else {
+    falla('próximas vacunas', String(proxVac.status))
+  }
+
+  const vacDueno = await request('GET', `/api/mascotas/${mascotaId}/vacunas`, { token: tokenDueno })
+  if (vacDueno.status === 200) {
+    ok('cliente historial vacunas', '200')
+  } else {
+    falla('cliente vacunas', String(vacDueno.status))
   }
 }
 

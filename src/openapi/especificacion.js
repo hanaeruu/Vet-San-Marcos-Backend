@@ -656,6 +656,58 @@ const especificacion = {
         responses: { 200: { description: 'Actualizada' }, 400: error, 401: error, 403: error, 404: error, 503: error, 500: error },
       },
     },
+    '/api/mascotas/{mascotaId}/vacunas': {
+      get: {
+        tags: ['Clínica', 'Vacunación'],
+        summary: 'Historial de vacunación',
+        description: 'Cronológico. Permisos por rol. Migración 07.',
+        security: bearer,
+        parameters: [{ name: 'mascotaId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: { 200: { description: 'Historial' }, 401: error, 403: error, 503: error, 500: error },
+      },
+      post: {
+        tags: ['Vacunación'],
+        summary: 'Registrar vacuna aplicada',
+        description: 'Veterinario, técnico asignado o admin. Sin descontar inventario en C2.',
+        security: bearer,
+        parameters: [{ name: 'mascotaId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: { 201: { description: 'Registro creado' }, 400: error, 401: error, 403: error, 409: error, 503: error, 500: error },
+      },
+    },
+    '/api/vacunas/{id}': {
+      get: {
+        tags: ['Vacunación'],
+        summary: 'Detalle de aplicación',
+        security: bearer,
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: { 200: { description: 'Registro' }, 401: error, 403: error, 404: error, 500: error },
+      },
+      patch: {
+        tags: ['Vacunación'],
+        summary: 'Corregir aplicación con trazabilidad',
+        security: bearer,
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: { 200: { description: 'Actualizado' }, 400: error, 401: error, 403: error, 404: error, 409: error, 503: error, 500: error },
+      },
+    },
+    '/api/vacunas/proximas': {
+      get: {
+        tags: ['Vacunación'],
+        summary: 'Próximas dosis registradas',
+        description: 'Clasifica vencida / próxima / sin fecha según datos guardados (sin cálculo automático de esquemas).',
+        security: bearer,
+        parameters: [{ name: 'limite', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100 } }],
+        responses: { 200: { description: 'Listas agrupadas' }, 401: error, 403: error, 503: error, 500: error },
+      },
+    },
+    '/api/tecnico/vacunacion/citas': {
+      get: {
+        tags: ['Vacunación', 'Técnico'],
+        summary: 'Citas de vacunación asignadas al técnico',
+        security: bearer,
+        responses: { 200: { description: 'Citas' }, 401: error, 403: error, 500: error },
+      },
+    },
     '/api/citas/disponibilidad': {
       get: {
         tags: ['Agenda', 'Citas'],
