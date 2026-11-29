@@ -6,8 +6,13 @@ const estado = {
 }
 
 function crearPool() {
-  const faltan = ['DB_HOST', 'DB_NAME', 'DB_USER', 'DB_PASSWORD', 'DB_CA_FILE']
-    .filter((clave) => !process.env[clave])
+  const usarSsl = process.env.DB_SSL !== 'false'
+  const obligatorias = ['DB_HOST', 'DB_NAME', 'DB_USER', 'DB_PASSWORD']
+  if (usarSsl) {
+    obligatorias.push('DB_CA_FILE')
+  }
+
+  const faltan = obligatorias.filter((clave) => !process.env[clave])
 
   if (faltan.length > 0) {
     const error = new Error('Faltan variables de conexión a PostgreSQL')
@@ -15,20 +20,25 @@ function crearPool() {
     throw error
   }
 
-  const pool = new Pool({
+  const config = {
     host: process.env.DB_HOST,
     port: Number(process.env.DB_PORT || 5432),
     database: process.env.DB_NAME,
     user: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
-    ssl: {
-      ca: readFileSync(process.env.DB_CA_FILE, 'utf8'),
-      rejectUnauthorized: true,
-    },
     max: 2,
     connectionTimeoutMillis: 5000,
     idleTimeoutMillis: 10000,
-  })
+  }
+
+  if (usarSsl) {
+    config.ssl = {
+      ca: readFileSync(process.env.DB_CA_FILE, 'utf8'),
+      rejectUnauthorized: true,
+    }
+  }
+
+  const pool = new Pool(config)
 
   pool.on('error', (error) => {
     console.error('Error de pool:', error.code || 'DB_ERROR')
