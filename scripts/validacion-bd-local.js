@@ -442,10 +442,11 @@ async function flujos({ mascotaId }) {
   }
 
   const fechaVac = new Date().toISOString().slice(0, 10)
+  // Nombre único por ejecución: evita violar índice único (mascota, vacuna, día) en re-runs el mismo día
   const regVac = await request('POST', `/api/mascotas/${mascotaId}/vacunas`, {
     token: tokenVet,
     body: {
-      nombreVacuna: `Prueba integración ${Date.now()}`,
+      nombreVacuna: `Prueba integracion local ${Date.now()}`,
       fechaAplicacion: fechaVac,
       proximaDosis: franjas?.[2]?.fechaHora?.slice(0, 10) || fechaVac,
       citaId,
