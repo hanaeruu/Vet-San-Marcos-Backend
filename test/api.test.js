@@ -32,6 +32,12 @@ const escenario = {
   citaDetalle: null,
   cuentaObjetivo: null,
   consultas: [],
+  citasListado: [],
+  asignaciones: [],
+  tareas: [],
+  citaEstado: 'confirmada',
+  citaExiste: true,
+  tecnicosLista: [],
 }
 
 function vacio() {
@@ -87,7 +93,131 @@ function despachar(sql, params = []) {
       ? { rowCount: 1, rows: [escenario.citaBloqueada] }
       : vacio()
   }
-  if (texto.includes('FROM citas c') && texto.includes('WHERE c.id = $1')) {
+  if (texto.includes('FROM citas c') && texto.includes('ORDER BY c.fecha_hora DESC')) {
+    if (texto.includes('c.veterinario_id =')) {
+      const filas = (escenario.citasListado || []).filter(
+        (r) => r.veterinarioId === params[0],
+      )
+      return { rowCount: filas.length, rows: filas }
+    }
+    if (texto.includes('cita_tecnico_asignacion')) {
+      const tecnicoId = params[0]
+      const ids = new Set(
+        (escenario.asignaciones || [])
+          .filter((a) => a.tecnicoId === tecnicoId)
+          .map((a) => a.citaId),
+      )
+      const filas = (escenario.citasListado || []).filter((r) => ids.has(r.id))
+      return { rowCount: filas.length, rows: filas }
+    }
+    return {
+      rowCount: (escenario.citasListado || []).length,
+      rows: escenario.citasListado || [],
+    }
+  }
+  if (texto.includes('cita_tecnico_asignacion') && texto.includes('SELECT 1')) {
+    const [citaId, tecnicoId] = params
+    const ok = (escenario.asignaciones || []).some(
+      (a) => a.citaId === citaId && a.tecnicoId === tecnicoId,
+    )
+    return ok ? { rowCount: 1, rows: [{}] } : vacio()
+  }
+  if (texto.includes('INSERT INTO cita_tecnico_asignacion')) {
+    const duplicado = (escenario.asignaciones || []).some(
+      (a) => a.citaId === params[0] && a.tecnicoId === params[1],
+    )
+    if (duplicado) {
+      return vacio()
+    }
+    escenario.asignaciones.push({ citaId: params[0], tecnicoId: params[1] })
+    return { rowCount: 1, rows: [{ cita_id: params[0] }] }
+  }
+  if (texto.includes('SELECT id FROM citas WHERE id')) {
+    return escenario.citaExiste === false
+      ? vacio()
+      : { rowCount: 1, rows: [{ id: params[0] }] }
+  }
+  if (
+    texto.includes('FROM cita_tecnico_asignacion a')
+    && texto.includes('JOIN usuarios u')
+  ) {
+    const filas = (escenario.asignaciones || [])
+      .filter((a) => a.citaId === params[0])
+      .map((a) => ({
+        tecnicoId: a.tecnicoId,
+        tecnicoNombre: escenario.nombreTecnicoPorId?.[a.tecnicoId] || 'Técnico',
+        asignadoEn: '2026-01-01T00:00:00.000Z',
+      }))
+    return { rowCount: filas.length, rows: filas }
+  }
+  if (texto.includes("rol = 'tecnico'") && texto.includes('activo = TRUE')) {
+    return {
+      rowCount: (escenario.tecnicosLista || []).length,
+      rows: escenario.tecnicosLista || [],
+    }
+  }
+  if (texto.includes('SELECT id, estado FROM citas WHERE id')) {
+    return {
+      rowCount: 1,
+      rows: [{ id: params[0], estado: escenario.citaEstado || 'confirmada' }],
+    }
+  }
+  if (texto.includes('FROM tecnico_tarea') && texto.includes('WHERE t.tecnico_id')) {
+    const filas = (escenario.tareas || []).filter((t) => t.tecnico_id === params[0])
+    return { rowCount: filas.length, rows: filas }
+  }
+  if (texto.includes('SELECT tecnico_id FROM tecnico_tarea')) {
+    const t = (escenario.tareas || []).find((x) => x.id === params[0])
+    return t ? { rowCount: 1, rows: [{ tecnico_id: t.tecnico_id }] } : vacio()
+  }
+  if (texto.startsWith('UPDATE tecnico_tarea')) {
+    const t = (escenario.tareas || []).find((x) => x.id === params[0])
+    if (!t) {
+      return vacio()
+    }
+    t.estado = params[1]
+    return {
+      rowCount: 1,
+      rows: [{
+        id: t.id,
+        tecnicoId: t.tecnico_id,
+        citaId: t.cita_id || null,
+        categoria: t.categoria,
+        titulo: t.titulo,
+        estado: t.estado,
+        notas: t.notas || null,
+      }],
+    }
+  }
+  if (texto.includes('INSERT INTO tecnico_tarea')) {
+    const nueva = {
+      id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+      tecnico_id: params[0],
+      cita_id: params[1],
+      categoria: params[2],
+      titulo: params[3],
+      estado: 'pendiente',
+      notas: params[4],
+    }
+    escenario.tareas.push(nueva)
+    return {
+      rowCount: 1,
+      rows: [{
+        id: nueva.id,
+        tecnicoId: nueva.tecnico_id,
+        citaId: nueva.cita_id,
+        categoria: nueva.categoria,
+        titulo: nueva.titulo,
+        estado: nueva.estado,
+        notas: nueva.notas,
+      }],
+    }
+  }
+  if (
+    texto.includes('FROM citas c')
+    && texto.includes('WHERE c.id = $1')
+    && !texto.includes('FOR UPDATE')
+  ) {
     return escenario.citaDetalle
       ? { rowCount: 1, rows: [escenario.citaDetalle] }
       : vacio()
@@ -204,6 +334,13 @@ test.beforeEach(() => {
   escenario.citaDetalle = null
   escenario.cuentaObjetivo = null
   escenario.consultas = []
+  escenario.citasListado = []
+  escenario.asignaciones = []
+  escenario.tareas = []
+  escenario.citaEstado = 'confirmada'
+  escenario.citaExiste = true
+  escenario.tecnicosLista = []
+  escenario.nombreTecnicoPorId = { [IDS.tecnico]: 'Técnico EP3' }
 })
 
 test('el registro y el login rechazan un cuerpo incompleto', async () => {
@@ -234,6 +371,9 @@ test('Swagger y la especificación publican los endpoints reales', async () => {
     '/api/v1/servicios',
     '/api/v1/mascotas/{id}',
     '/api/v1/citas/{id}/estado',
+    '/api/v1/citas/disponibilidad',
+    '/api/v1/agenda/jornada-clinica',
+    '/api/v1/citas/{id}/horario',
     '/api/saludo',
   ]) {
     assert.ok(documento.json.paths[ruta], ruta)
@@ -402,6 +542,46 @@ test('no se cancela una cita ya atendida', async () => {
   assert.ok(escenario.consultas.some((item) => item.texto === 'ROLLBACK'))
 })
 
+test('el veterinario listará solo citas con su veterinario_id en la consulta SQL', async () => {
+  const vet = usuario('veterinario')
+  escenario.usuario = vet
+  escenario.citasListado = [
+    { id: '1', veterinarioId: IDS.veterinario, clienteId: IDS.ficha, estado: 'confirmada' },
+    { id: '2', veterinarioId: IDS.admin, clienteId: IDS.ficha, estado: 'confirmada' },
+  ]
+  const respuesta = await pedir('GET', '/api/citas', { token: tokenDe(vet) })
+  assert.equal(respuesta.status, 200)
+  assert.equal(respuesta.json.length, 1)
+  const listado = escenario.consultas.find((q) => q.texto.includes('c.veterinario_id ='))
+  assert.ok(listado)
+  assert.equal(listado.params[0], IDS.veterinario)
+})
+
+test('un veterinario no puede ver el detalle de una cita de otro profesional', async () => {
+  const vet = usuario('veterinario')
+  escenario.usuario = vet
+  escenario.citaDetalle = {
+    id: IDS.cita,
+    clienteId: IDS.ficha,
+    veterinarioId: IDS.recepcion,
+  }
+  const respuesta = await pedir('GET', `/api/citas/${IDS.cita}`, { token: tokenDe(vet) })
+  assert.equal(respuesta.status, 403)
+})
+
+test('recepción sigue listando citas sin filtro de veterinario', async () => {
+  const cuenta = usuario('recepcion')
+  escenario.usuario = cuenta
+  escenario.citasListado = [
+    { id: '1', veterinarioId: IDS.veterinario },
+    { id: '2', veterinarioId: null },
+  ]
+  const respuesta = await pedir('GET', '/api/citas', { token: tokenDe(cuenta) })
+  assert.equal(respuesta.status, 200)
+  assert.equal(respuesta.json.length, 2)
+  assert.ok(!escenario.consultas.some((q) => q.texto.includes('c.veterinario_id = $')))
+})
+
 test('un cliente no ve la cita de otro dueño', async () => {
   const cuenta = usuario('cliente')
   escenario.usuario = cuenta
@@ -478,6 +658,160 @@ test('reactivar exige sesión, permiso y un usuario que no sea administrador', a
 
   const propia = await pedir('PATCH', `/api/usuarios/${IDS.admin}/desactivar`, { token })
   assert.equal(propia.status, 400)
+})
+
+test('el técnico lista citas solo con asignación en cita_tecnico_asignacion', async () => {
+  const tecnico = usuario('tecnico')
+  escenario.usuario = tecnico
+  escenario.citasListado = [
+    { id: 'cita-a', clienteId: IDS.ficha, veterinarioId: IDS.veterinario },
+    { id: 'cita-b', clienteId: IDS.ficha, veterinarioId: IDS.veterinario },
+  ]
+  escenario.asignaciones = [{ citaId: 'cita-a', tecnicoId: IDS.tecnico }]
+
+  const respuesta = await pedir('GET', '/api/citas', { token: tokenDe(tecnico) })
+  assert.equal(respuesta.status, 200)
+  assert.equal(respuesta.json.length, 1)
+  assert.equal(respuesta.json[0].id, 'cita-a')
+  const listado = escenario.consultas.find((q) => q.texto.includes('cita_tecnico_asignacion'))
+  assert.ok(listado)
+  assert.equal(listado.params[0], IDS.tecnico)
+})
+
+test('el técnico recibe 403 al ver una cita no asignada', async () => {
+  const tecnico = usuario('tecnico')
+  escenario.usuario = tecnico
+  escenario.citaDetalle = {
+    id: IDS.cita,
+    clienteId: IDS.ficha,
+    veterinarioId: IDS.veterinario,
+  }
+  escenario.asignaciones = []
+
+  const respuesta = await pedir('GET', `/api/citas/${IDS.cita}`, { token: tokenDe(tecnico) })
+  assert.equal(respuesta.status, 403)
+})
+
+test('recepción asigna técnico a una cita y el cliente no lista tareas', async () => {
+  escenario.usuario = usuario('recepcion')
+  const tokenRecep = tokenDe(escenario.usuario)
+
+  const asignacion = await pedir(
+    'POST',
+    `/api/citas/${IDS.cita}/asignacion-tecnico`,
+    { token: tokenRecep, body: { tecnicoId: IDS.tecnico } },
+  )
+  assert.equal(asignacion.status, 201)
+  assert.deepEqual(escenario.asignaciones[0], {
+    citaId: IDS.cita,
+    tecnicoId: IDS.tecnico,
+  })
+
+  const cliente = usuario('cliente')
+  escenario.usuario = cliente
+  const tareasCliente = await pedir('GET', '/api/tecnico/tareas', { token: tokenDe(cliente) })
+  assert.equal(tareasCliente.status, 403)
+})
+
+test('el técnico actualiza el estado de sus tareas y no las de otro', async () => {
+  const idTarea = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+  escenario.tareas = [
+    {
+      id: idTarea,
+      tecnico_id: IDS.tecnico,
+      categoria: 'materiales',
+      titulo: 'Preparar jeringas',
+      estado: 'pendiente',
+    },
+    {
+      id: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+      tecnico_id: IDS.otro,
+      categoria: 'limpieza',
+      titulo: 'Otra área',
+      estado: 'pendiente',
+    },
+  ]
+
+  const tecnico = usuario('tecnico')
+  escenario.usuario = tecnico
+  const propia = await pedir('PATCH', `/api/tecnico/tareas/${idTarea}`, {
+    token: tokenDe(tecnico),
+    body: { estado: 'en_proceso' },
+  })
+  assert.equal(propia.status, 200)
+  assert.equal(propia.json.estado, 'en_proceso')
+
+  const ajena = await pedir('PATCH', `/api/tecnico/tareas/ffffffff-ffff-4fff-8fff-ffffffffffff`, {
+    token: tokenDe(tecnico),
+    body: { estado: 'completada' },
+  })
+  assert.equal(ajena.status, 403)
+
+  escenario.usuario = usuario('veterinario')
+  const vet = await pedir('GET', '/api/tecnico/tareas', { token: tokenDe(escenario.usuario) })
+  assert.equal(vet.status, 403)
+})
+
+test('recepción lista técnicos activos y el cliente recibe 403', async () => {
+  escenario.usuario = usuario('recepcion')
+  escenario.tecnicosLista = [{ id: IDS.tecnico, nombre: 'Técnico EP3' }]
+  const token = tokenDe(escenario.usuario)
+  const listado = await pedir('GET', '/api/usuarios/tecnicos', { token })
+  assert.equal(listado.status, 200)
+  assert.equal(listado.json.tecnicos.length, 1)
+
+  const cliente = usuario('cliente')
+  escenario.usuario = cliente
+  const bloqueo = await pedir('GET', '/api/usuarios/tecnicos', { token: tokenDe(cliente) })
+  assert.equal(bloqueo.status, 403)
+})
+
+test('asignación duplicada responde 200 con duplicado y GET lista asignaciones', async () => {
+  escenario.usuario = usuario('recepcion')
+  escenario.asignaciones = [{ citaId: IDS.cita, tecnicoId: IDS.tecnico }]
+  const token = tokenDe(escenario.usuario)
+
+  const duplicada = await pedir('POST', `/api/citas/${IDS.cita}/asignacion-tecnico`, {
+    token,
+    body: { tecnicoId: IDS.tecnico },
+  })
+  assert.equal(duplicada.status, 200)
+  assert.equal(duplicada.json.duplicado, true)
+
+  const lista = await pedir('GET', `/api/citas/${IDS.cita}/asignaciones-tecnico`, { token })
+  assert.equal(lista.status, 200)
+  assert.equal(lista.json.asignaciones.length, 1)
+})
+
+test('GET asignaciones devuelve 404 si la cita no existe', async () => {
+  escenario.usuario = usuario('recepcion')
+  escenario.citaExiste = false
+  const respuesta = await pedir('GET', `/api/citas/${IDS.cita}/asignaciones-tecnico`, {
+    token: tokenDe(escenario.usuario),
+  })
+  assert.equal(respuesta.status, 404)
+})
+
+test('asignar técnico sin token responde 401', async () => {
+  const respuesta = await pedir('POST', `/api/citas/${IDS.cita}/asignacion-tecnico`, {
+    body: { tecnicoId: IDS.tecnico },
+  })
+  assert.equal(respuesta.status, 401)
+})
+
+test('recepción no crea tarea vinculada a cita sin asignar al técnico', async () => {
+  escenario.usuario = usuario('recepcion')
+  escenario.asignaciones = []
+  const respuesta = await pedir('POST', '/api/tecnico/tareas', {
+    token: tokenDe(escenario.usuario),
+    body: {
+      tecnicoId: IDS.tecnico,
+      citaId: IDS.cita,
+      categoria: 'apoyo_vacunacion',
+      titulo: 'Apoyar vacunación',
+    },
+  })
+  assert.equal(respuesta.status, 409)
 })
 
 test('las rutas /api/v1 responden igual que las rutas heredadas /api', async () => {

@@ -36,6 +36,9 @@ const especificacion = {
     { name: 'Servicios' },
     { name: 'Mascotas' },
     { name: 'Citas' },
+    { name: 'Agenda' },
+    { name: 'Técnico' },
+    { name: 'Clínica' },
   ],
   components: {
     securitySchemes: {
@@ -346,6 +349,15 @@ const especificacion = {
         responses: { 200: { description: 'Listado corto' }, 401: error, 403: error, 500: error },
       },
     },
+    '/api/usuarios/tecnicos': {
+      get: {
+        tags: ['Usuarios', 'Técnico'],
+        summary: 'Técnicos veterinarios activos',
+        description: 'Admin o recepción. Solo id y nombre. Sin otros roles ni inactivos.',
+        security: bearer,
+        responses: { 200: { description: 'Listado corto' }, 401: error, 403: error, 500: error },
+      },
+    },
     '/api/usuarios/{id}': {
       get: {
         tags: ['Usuarios'],
@@ -519,7 +531,8 @@ const especificacion = {
       get: {
         tags: ['Citas'],
         summary: 'Listar citas según el rol',
-        description: 'Cliente: las suyas. Veterinario: las asignadas. Admin, recepción y técnico: todas, con un máximo de 200.',
+        description:
+          'Cliente: solo sus citas. Veterinario: veterinario_id = usuario.id. Técnico: solo citas con fila en cita_tecnico_asignacion (migración 05). Admin y recepción: hasta 200 citas. Filtro opcional ?estado=.',
         security: bearer,
         parameters: [{
           name: 'estado',
@@ -549,6 +562,32 @@ const especificacion = {
         responses: { 200: { description: 'Cita' }, 400: error, 401: error, 403: error, 404: error, 500: error },
       },
     },
+    '/api/citas/{id}/horario': {
+      patch: {
+        tags: ['Citas', 'Agenda'],
+        summary: 'Reagendar (recepción o admin)',
+        description:
+          'Cambia fecha_hora de citas pendientes o confirmadas. Valida solape de veterinario y mascota. Responde 409 si el horario está ocupado.',
+        security: bearer,
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['fechaHora'],
+                properties: {
+                  fechaHora: { type: 'string', format: 'date-time' },
+                  veterinarioId: { type: 'string', format: 'uuid' },
+                },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: 'Cita actualizada' }, 400: error, 401: error, 403: error, 404: error, 409: error, 500: error },
+      },
+    },
     '/api/citas/{id}/estado': {
       patch: {
         tags: ['Citas'],
@@ -561,6 +600,237 @@ const especificacion = {
           content: { 'application/json': { schema: { $ref: '#/components/schemas/CambioEstado' } } },
         },
         responses: { 200: { description: 'Estado actualizado' }, 400: error, 401: error, 403: error, 404: error, 409: error, 500: error },
+      },
+    },
+    '/api/mascotas/{mascotaId}/ficha-clinica': {
+      get: {
+        tags: ['Mascotas', 'Clínica'],
+        summary: 'Ficha clínica de una mascota',
+        description:
+          'Combina datos de mascota/cliente con resumen clínico (alergias, antecedentes). Permisos por rol. Migración 06.',
+        security: bearer,
+        parameters: [{ name: 'mascotaId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: { 200: { description: 'Ficha' }, 400: error, 401: error, 403: error, 404: error, 503: error, 500: error },
+      },
+      patch: {
+        tags: ['Clínica'],
+        summary: 'Actualizar resumen (alergias, antecedentes)',
+        description: 'Veterinario con vínculo o administrador.',
+        security: bearer,
+        parameters: [{ name: 'mascotaId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: { 200: { description: 'Actualizado' }, 400: error, 401: error, 403: error, 503: error, 500: error },
+      },
+    },
+    '/api/mascotas/{mascotaId}/atenciones': {
+      get: {
+        tags: ['Clínica'],
+        summary: 'Historial de atenciones',
+        description: 'Orden cronológico descendente. Recepción/técnico: campos acotados.',
+        security: bearer,
+        parameters: [{ name: 'mascotaId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: { 200: { description: 'Arreglo de atenciones' }, 401: error, 403: error, 500: error },
+      },
+      post: {
+        tags: ['Clínica'],
+        summary: 'Registrar atención',
+        description: 'Solo veterinario (vínculo por cita) o admin. Inserta fila nueva; no sobrescribe historial.',
+        security: bearer,
+        parameters: [{ name: 'mascotaId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: { 201: { description: 'Creada' }, 400: error, 401: error, 403: error, 409: error, 503: error, 500: error },
+      },
+    },
+    '/api/atenciones/{id}': {
+      get: {
+        tags: ['Clínica'],
+        summary: 'Detalle de atención',
+        security: bearer,
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: { 200: { description: 'Atención' }, 401: error, 403: error, 404: error, 500: error },
+      },
+      patch: {
+        tags: ['Clínica'],
+        summary: 'Corregir atención con trazabilidad',
+        description: 'Autor o admin. Guarda revisión en atencion_clinica_revision.',
+        security: bearer,
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: { 200: { description: 'Actualizada' }, 400: error, 401: error, 403: error, 404: error, 503: error, 500: error },
+      },
+    },
+    '/api/citas/disponibilidad': {
+      get: {
+        tags: ['Agenda', 'Citas'],
+        summary: 'Franjas disponibles para reservar',
+        description:
+          'Público (sin JWT). Calcula horarios según jornada clínica, pausas, cierres, duración del servicio y citas pendientes/confirmadas. Zona America/Santiago. No expone datos de pacientes.',
+        parameters: [
+          { name: 'fecha', in: 'query', required: true, schema: { type: 'string', format: 'date' } },
+          { name: 'servicioId', in: 'query', required: true, schema: { type: 'string', format: 'uuid' } },
+          { name: 'veterinarioId', in: 'query', schema: { type: 'string', format: 'uuid' } },
+        ],
+        responses: {
+          200: { description: 'Lista de franjas { hora, fechaHora }' },
+          400: error,
+          404: error,
+          503: { description: 'Migración de agenda pendiente' },
+          500: error,
+        },
+      },
+    },
+    '/api/citas/{id}/asignaciones-tecnico': {
+      get: {
+        tags: ['Citas', 'Técnico'],
+        summary: 'Técnicos asignados a una cita',
+        description: 'Solo admin o recepción. Devuelve id, nombre y fecha de asignación.',
+        security: bearer,
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: {
+          200: { description: '{ asignaciones: [] }' },
+          400: error,
+          401: error,
+          403: error,
+          404: error,
+          500: error,
+        },
+      },
+    },
+    '/api/citas/{id}/asignacion-tecnico': {
+      post: {
+        tags: ['Citas', 'Técnico'],
+        summary: 'Asignar técnico a una cita',
+        description:
+          'Solo admin o recepción. Cita en estado pendiente o confirmada. Varias filas por cita permitidas. Duplicado: 200 con duplicado true. Requiere migración 05.',
+        security: bearer,
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['tecnicoId'],
+                properties: { tecnicoId: { type: 'string', format: 'uuid' } },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: 'Asignación registrada' },
+          400: error,
+          401: error,
+          403: error,
+          404: error,
+          409: error,
+          503: { description: 'Migración de técnico pendiente', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+          500: error,
+        },
+      },
+    },
+    '/api/tecnico/tareas': {
+      get: {
+        tags: ['Técnico'],
+        summary: 'Listar tareas del técnico',
+        description:
+          'JWT rol técnico: propias. Admin o recepción: ?tecnicoId= obligatorio.',
+        security: bearer,
+        parameters: [{
+          name: 'tecnicoId',
+          in: 'query',
+          schema: { type: 'string', format: 'uuid' },
+        }],
+        responses: { 200: { description: 'Arreglo de tareas' }, 400: error, 401: error, 403: error, 500: error },
+      },
+      post: {
+        tags: ['Técnico'],
+        summary: 'Crear tarea para un técnico',
+        description:
+          'Solo admin o recepción. Si hay citaId, el técnico debe estar asignado a esa cita.',
+        security: bearer,
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['tecnicoId', 'categoria', 'titulo'],
+                properties: {
+                  tecnicoId: { type: 'string', format: 'uuid' },
+                  citaId: { type: 'string', format: 'uuid' },
+                  categoria: {
+                    type: 'string',
+                    enum: [
+                      'preparacion_paciente',
+                      'materiales',
+                      'asistencia_procedimiento',
+                      'apoyo_vacunacion',
+                      'limpieza',
+                      'control_insumos',
+                    ],
+                  },
+                  titulo: { type: 'string' },
+                  notas: { type: 'string', nullable: true },
+                },
+              },
+            },
+          },
+        },
+        responses: { 201: { description: 'Tarea creada' }, 400: error, 401: error, 403: error, 409: error, 503: error, 500: error },
+      },
+    },
+    '/api/tecnico/tareas/{id}': {
+      patch: {
+        tags: ['Técnico'],
+        summary: 'Actualizar estado de tarea',
+        description: 'Técnico: solo sus tareas. Admin o recepción: cualquiera.',
+        security: bearer,
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['estado'],
+                properties: {
+                  estado: { type: 'string', enum: ['pendiente', 'en_proceso', 'completada'] },
+                  notas: { type: 'string', nullable: true },
+                },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: 'Tarea actualizada' }, 400: error, 401: error, 403: error, 404: error, 503: error, 500: error },
+      },
+    },
+    '/api/agenda/jornada-clinica': {
+      get: {
+        tags: ['Agenda'],
+        summary: 'Consultar jornada y pausas',
+        description: 'Requiere JWT. Devuelve jornada semanal, descansos y cierres excepcionales.',
+        security: bearer,
+        responses: { 200: { description: 'Configuración actual' }, 401: error, 503: error, 500: error },
+      },
+      put: {
+        tags: ['Agenda'],
+        summary: 'Guardar jornada clínica',
+        description: 'Solo admin. Valida apertura/cierre, descansos dentro de jornada y cierres por fecha. Reemplaza la configuración.',
+        security: bearer,
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['jornadas'],
+                properties: {
+                  jornadas: { type: 'array', items: { type: 'object' } },
+                  pausas: { type: 'array', items: { type: 'object' } },
+                  cierresExcepcionales: { type: 'array', items: { type: 'object' } },
+                },
+              },
+            },
+          },
+        },
+        responses: { 200: { description: 'Guardado' }, 400: error, 401: error, 403: error, 503: error, 500: error },
       },
     },
   },
