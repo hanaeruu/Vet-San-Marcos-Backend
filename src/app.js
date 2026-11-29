@@ -13,6 +13,7 @@ const agendaRoutes = require('./routes/agenda.routes')
 const tecnicoRoutes = require('./routes/tecnico.routes')
 const fichaClinicaRoutes = require('./routes/fichaClinica.routes')
 const vacunacionRoutes = require('./routes/vacunacion.routes')
+const inventarioRoutes = require('./routes/inventario.routes')
 
 if (!process.env.FRONTEND_URL) {
   throw new Error('FRONTEND_URL no está configurada')
@@ -74,6 +75,7 @@ const routers = [
   tecnicoRoutes,
   fichaClinicaRoutes,
   vacunacionRoutes,
+  inventarioRoutes,
 ]
 
 // Rutas versionadas y compatibilidad temporal con /api para despliegues previos.

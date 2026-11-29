@@ -9,6 +9,7 @@ const {
   validarFechaAplicacion,
   validarFechaOpcional,
 } = require('../utils/vacunacionUtil')
+const { consumoVacunaEnTransaccion } = require('../utils/inventarioTransacciones')
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const CAMPOS_CORRECCION = [
@@ -63,6 +64,8 @@ function filaVacuna(row) {
     citaId: row.cita_id || row.citaId || null,
     registradoPor: row.registrado_por || row.registradoPor,
     inventarioProductoId: row.inventario_producto_id || row.inventarioProductoId || null,
+    inventarioLoteId: row.inventario_lote_id || row.inventarioLoteId || null,
+    inventarioMovimientoId: row.inventario_movimiento_id || row.inventarioMovimientoId || null,
     creadoEn: row.creado_en || row.creadoEn,
     actualizadoEn: row.actualizado_en || row.actualizadoEn,
     mascotaNombre: row.mascota_nombre || row.mascotaNombre,
@@ -74,6 +77,7 @@ const SQL_VACUNA_BASE = `
          v.profesional_id, p.nombre AS profesional_nombre,
          v.lote, v.proxima_dosis, v.observaciones,
          v.atencion_id, v.cita_id, v.registrado_por, v.inventario_producto_id,
+         v.inventario_lote_id, v.inventario_movimiento_id,
          v.creado_en, v.actualizado_en,
          m.nombre AS mascota_nombre
   FROM vacuna_aplicacion v
@@ -187,6 +191,12 @@ async function registrarVacuna(req, res) {
   const inventarioProductoId = body.inventarioProductoId
     ? (UUID.test(body.inventarioProductoId) ? body.inventarioProductoId : null)
     : null
+  const inventarioLoteId = body.inventarioLoteId
+    ? (UUID.test(body.inventarioLoteId) ? body.inventarioLoteId : null)
+    : null
+  if (inventarioLoteId && !inventarioProductoId) {
+    return res.status(400).json({ error: 'inventarioProductoId obligatorio con lote' })
+  }
 
   try {
     const acceso = await puedeRegistrarVacuna(req, mascotaId)
@@ -215,35 +225,60 @@ async function registrarVacuna(req, res) {
       }
     }
 
-    const ins = await db.query(
-      `INSERT INTO vacuna_aplicacion (
-          mascota_id, nombre_vacuna, fecha_aplicacion, profesional_id,
-          lote, proxima_dosis, observaciones, atencion_id, cita_id,
-          registrado_por, inventario_producto_id
-       ) VALUES (
-          $1::uuid, $2, $3::date, $4::uuid,
-          $5, $6::date, $7, $8::uuid, $9::uuid,
-          $10::uuid, $11::uuid
-       )
-       RETURNING id`,
-      [
+    let vacunaId
+    if (inventarioLoteId) {
+      const tx = await consumoVacunaEnTransaccion({
         mascotaId,
-        nombreVacuna,
-        fechaAplicacion,
-        profesionalId,
-        lote,
-        proxima.valor,
-        observaciones,
-        atencionId,
-        citaId,
-        req.usuario.id,
-        inventarioProductoId,
-      ],
-    )
+        loteId: inventarioLoteId,
+        productoId: inventarioProductoId,
+        usuarioId: req.usuario.id,
+        datosVacuna: {
+          nombreVacuna,
+          fechaAplicacion,
+          profesionalId,
+          loteTexto: lote,
+          proximaDosis: proxima.valor,
+          observaciones,
+          atencionId,
+          citaId,
+        },
+      })
+      if (tx.error) {
+        return res.status(tx.status || 400).json({ error: tx.error })
+      }
+      vacunaId = tx.vacunaId
+    } else {
+      const ins = await db.query(
+        `INSERT INTO vacuna_aplicacion (
+            mascota_id, nombre_vacuna, fecha_aplicacion, profesional_id,
+            lote, proxima_dosis, observaciones, atencion_id, cita_id,
+            registrado_por, inventario_producto_id
+         ) VALUES (
+            $1::uuid, $2, $3::date, $4::uuid,
+            $5, $6::date, $7, $8::uuid, $9::uuid,
+            $10::uuid, $11::uuid
+         )
+         RETURNING id`,
+        [
+          mascotaId,
+          nombreVacuna,
+          fechaAplicacion,
+          profesionalId,
+          lote,
+          proxima.valor,
+          observaciones,
+          atencionId,
+          citaId,
+          req.usuario.id,
+          inventarioProductoId,
+        ],
+      )
+      vacunaId = ins.rows[0].id
+    }
 
     const det = await db.query(
       `${SQL_VACUNA_BASE} WHERE v.id = $1::uuid`,
-      [ins.rows[0].id],
+      [vacunaId],
     )
     const fila = filtrarVacunaPorNivel(filaVacuna(det.rows[0]), acceso.nivel)
     return res.status(201).json(fila)

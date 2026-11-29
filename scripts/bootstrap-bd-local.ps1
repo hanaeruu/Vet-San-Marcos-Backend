@@ -167,7 +167,10 @@ $orden = @(
   'db\migrations\04-agenda-horarios.sql',
   'db\migrations\05-tecnico-asignaciones.sql',
   'db\migrations\06-fichas-clinicas.sql',
-  'db\migrations\07-vacunacion.sql'
+  'db\migrations\07-vacunacion.sql',
+  'db\migrations\08-catalogo-servicios.sql',
+  'db\migrations\09-inventario-productos.sql',
+  'db\migrations\10-vacuna-inventario-enlace.sql'
 )
 
 foreach ($archivo in $orden) {

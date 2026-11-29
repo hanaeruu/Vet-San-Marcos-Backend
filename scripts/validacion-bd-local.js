@@ -195,6 +195,9 @@ async function verificarEsquema() {
     'atencion_clinica_revision',
     'vacuna_aplicacion',
     'vacuna_aplicacion_revision',
+    'inventario_producto',
+    'inventario_lote',
+    'inventario_movimiento',
   ]
   for (const t of tablas) {
     const r = await db.query(
@@ -477,6 +480,89 @@ async function flujos({ mascotaId }) {
     ok('cliente historial vacunas', '200')
   } else {
     falla('cliente vacunas', String(vacDueno.status))
+  }
+
+  await flujoInventario({ tokenAdmin, tokenDueno, mascotaId, tokenVet })
+}
+
+async function flujoInventario({ tokenAdmin, tokenDueno, mascotaId, tokenVet }) {
+  const lista = await request('GET', '/api/v1/inventario/productos', { token: tokenAdmin })
+  if (lista.status === 200) {
+    ok('inventario listar productos', `${(lista.json || []).length} filas`)
+  } else if (lista.status === 503) {
+    falla('inventario', 'migraciones 09 pendientes')
+    return
+  } else {
+    falla('inventario listar', String(lista.status))
+    return
+  }
+
+  const sinPermiso = await request('GET', '/api/v1/inventario/productos', { token: tokenDueno })
+  if (sinPermiso.status === 403) {
+    ok('inventario permiso cliente', '403')
+  } else {
+    falla('inventario permiso cliente', String(sinPermiso.status))
+  }
+
+  const alertas = await request('GET', '/api/v1/inventario/alertas', { token: tokenAdmin })
+  if (alertas.status === 200) {
+    ok('inventario alertas', '200')
+  } else {
+    falla('inventario alertas', String(alertas.status))
+  }
+
+  const codigoPrueba = `ME9${String(Date.now()).slice(-2)}`
+  const prodIns = await db.query(
+    `INSERT INTO inventario_producto (codigo, nombre, categoria, stock_minimo, activo)
+     VALUES ($1, $2, 'Prueba validación', 2, true)
+     ON CONFLICT (codigo) DO UPDATE SET nombre = EXCLUDED.nombre
+     RETURNING id`,
+    [codigoPrueba, `Producto validación ${Date.now()}`],
+  )
+  const productoId = prodIns.rows[0].id
+  const loteCodigo = `VAL-${Date.now()}`
+
+  const entrada = await request('POST', '/api/v1/inventario/movimientos/entrada', {
+    token: tokenAdmin,
+    body: {
+      productoId,
+      codigoLote: loteCodigo,
+      fechaVencimiento: '2099-12-31',
+      cantidad: 3,
+      motivo: 'Prueba validación D',
+    },
+  })
+  if (entrada.status === 201) {
+    ok('inventario entrada', loteCodigo)
+  } else {
+    falla('inventario entrada', entrada.json?.error || entrada.status)
+    return
+  }
+
+  const lotes = await request('GET', `/api/v1/inventario/productos/${productoId}/lotes-fefo`, {
+    token: tokenAdmin,
+  })
+  const loteId = lotes.json?.[0]?.id
+  if (!loteId) {
+    falla('inventario FEFO', 'sin lote')
+    return
+  }
+  ok('inventario FEFO', loteId.slice(0, 8))
+
+  const vencida = await request('POST', '/api/v1/inventario/movimientos/entrada', {
+    token: tokenAdmin,
+    body: {
+      productoId,
+      codigoLote: `VEN-${Date.now()}`,
+      fechaVencimiento: '2000-01-01',
+      cantidad: 1,
+      motivo: 'debe fallar',
+    },
+  })
+  if (vencida.status === 400) {
+    ok('inventario rechaza lote vencido', '400')
+  } else {
+    falla('inventario lote vencido', String(vencida.status))
   }
 }
 

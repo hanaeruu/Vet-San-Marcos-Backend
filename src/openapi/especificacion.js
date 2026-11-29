@@ -708,6 +708,30 @@ const especificacion = {
         responses: { 200: { description: 'Citas' }, 401: error, 403: error, 500: error },
       },
     },
+    '/api/v1/inventario/productos': {
+      get: {
+        tags: ['Inventario'],
+        summary: 'Listar productos con stock',
+        security: bearer,
+        responses: { 200: { description: 'Productos' }, 401: error, 403: error, 503: error, 500: error },
+      },
+    },
+    '/api/v1/inventario/movimientos/entrada': {
+      post: {
+        tags: ['Inventario'],
+        summary: 'Registrar entrada de mercadería',
+        security: bearer,
+        responses: { 201: { description: 'Entrada' }, 400: error, 401: error, 403: error, 409: error, 500: error },
+      },
+    },
+    '/api/v1/inventario/alertas': {
+      get: {
+        tags: ['Inventario'],
+        summary: 'Alertas stock bajo y vencimientos',
+        security: bearer,
+        responses: { 200: { description: 'Alertas' }, 401: error, 403: error, 503: error, 500: error },
+      },
+    },
     '/api/citas/disponibilidad': {
       get: {
         tags: ['Agenda', 'Citas'],
