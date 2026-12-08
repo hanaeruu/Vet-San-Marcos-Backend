@@ -169,6 +169,79 @@ El puerto público es el 80. Los puertos 3000 y 5432 no se abren a internet. La 
 
 HTTP no cifra la comunicación. Sirve para la evaluación con cuentas de prueba. No se usa con contraseñas reales ni con datos sensibles. Si AWS Academy está apagado, la página y la API dejan de responder hasta que el laboratorio vuelva a encenderse.
 
+## Creación segura del primer administrador
+
+El backend incorpora un procedimiento CLI para crear la primera cuenta administradora de forma controlada.
+
+### Requisitos
+
+- Node.js instalado.
+- PostgreSQL disponible.
+- Variables de conexión configuradas en `.env`.
+- Acceso autorizado al entorno local de desarrollo.
+
+### Seguridad
+
+El procedimiento:
+
+- Solicita nombre y correo electrónico.
+- Solicita la contraseña sin mostrarla en pantalla.
+- Genera un hash utilizando bcrypt con 12 rondas.
+- Utiliza transacciones PostgreSQL.
+- Comprueba que no exista otro administrador.
+- Rechaza correos previamente registrados.
+- No permite conexiones a servidores PostgreSQL remotos.
+- No habilita ningún endpoint público para crear administradores.
+
+### Ejecución en entorno local
+
+Para las pruebas EFT de Matías se utiliza una instancia PostgreSQL aislada mediante Docker.
+
+Configuración local:
+
+| Variable | Valor |
+|---|---|
+| DB_HOST | 127.0.0.1 |
+| DB_PORT | 5433 |
+| DB_NAME | vet_san_marcos_mati_test |
+| DB_USER | vet_mati |
+| DB_SSL | false |
+| BOOTSTRAP_ADMIN_ALLOWED | true |
+
+La contraseña de PostgreSQL y JWT_SECRET se mantienen exclusivamente en el archivo `.env`, que no se versiona.
+
+Para crear la primera cuenta:
+
+```bash
+npm run crear-admin
+```
+
+El comando solicita los datos de la cuenta y confirma la contraseña de forma oculta.
+
+El procedimiento solamente permite crear el primer administrador. Si ya existe uno, rechaza la operación y no modifica las cuentas existentes.
+
+Una vez finalizado el bootstrap, se debe deshabilitar la autorización temporal estableciendo:
+
+```env
+BOOTSTRAP_ADMIN_ALLOWED=false
+```
+
+### Pruebas
+
+Ejecutar:
+
+```bash
+npm run check
+npm test
+```
+
+La autenticación se verifica mediante:
+
+- POST /api/v1/auth/login
+- GET /api/v1/auth/me
+
+La creación inicial se probó en PostgreSQL local, sin modificar Amazon RDS.
+
 ## Integrantes | Grupo 9
 
 **Hanael Echeverría**

@@ -7,7 +7,8 @@
     "test": "node --test --test-concurrency=1",
     "check": "node scripts/comprobar-sintaxis.js",
     "start": "node --env-file=.env server.js",
-    "dev": "node --env-file=.env --watch server.js"
+    "dev": "node --env-file=.env --watch server.js",
+    "crear-admin": "node --env-file=.env scripts/crear-admin.js"
   },
   "keywords": [],
   "author": "",
