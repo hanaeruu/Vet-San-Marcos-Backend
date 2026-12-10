@@ -9,6 +9,7 @@ const authRoutes = require('./routes/auth.routes')
 const usuariosRoutes = require('./routes/usuarios.routes')
 const serviciosRoutes = require('./routes/servicios.routes')
 const citasRoutes = require('./routes/citas.routes')
+const contactoRoutes = require('./routes/contacto.routes')
 
 if (!process.env.FRONTEND_URL) {
   throw new Error('FRONTEND_URL no está configurada')
@@ -22,7 +23,12 @@ function origenPermitido(origin) {
     .map((item) => item.trim())
     .filter(Boolean)
 
-  const locales = ['http://localhost:5173', 'http://127.0.0.1:5173']
+  const locales = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+]
   return configurados.includes(origin) || locales.includes(origin)
 }
 
@@ -66,6 +72,7 @@ const routers = [
   usuariosRoutes,
   serviciosRoutes,
   citasRoutes,
+  contactoRoutes,
 ]
 
 // Rutas versionadas y compatibilidad temporal con /api para despliegues previos.

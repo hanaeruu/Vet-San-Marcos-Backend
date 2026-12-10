@@ -36,6 +36,7 @@ const especificacion = {
     { name: 'Servicios' },
     { name: 'Mascotas' },
     { name: 'Citas' },
+    { name: 'Contacto' },
   ],
   components: {
     securitySchemes: {
@@ -179,6 +180,81 @@ const especificacion = {
             format: 'uuid',
             description: 'Obligatorio al confirmar si la cita todavía no tiene veterinario.',
           },
+        },
+      },
+      ContactoEntrada: {
+        type: 'object',
+        required: ['nombre', 'correo', 'asunto', 'mensaje'],
+        properties: {
+          nombre: { type: 'string', minLength: 1, maxLength: 100 },
+          correo: { type: 'string', format: 'email', maxLength: 254 },
+          asunto: { type: 'string', minLength: 1, maxLength: 150 },
+          mensaje: { type: 'string', minLength: 1, maxLength: 5000 },
+        },
+      },
+      Contacto: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+          nombre: { type: 'string' },
+          correo: { type: 'string', format: 'email' },
+          asunto: { type: 'string' },
+          mensaje: { type: 'string' },
+          estado: {
+            type: 'string',
+            enum: ['nuevo', 'leido', 'respondido', 'archivado'],
+          },
+          creadoEn: { type: 'string', format: 'date-time' },
+          actualizadoEn: { type: 'string', format: 'date-time' },
+        },
+      },
+      ContactoCambioEstado: {
+        type: 'object',
+        required: ['estado'],
+        properties: {
+          estado: {
+            type: 'string',
+            enum: ['nuevo', 'leido', 'respondido', 'archivado'],
+          },
+        },
+      },
+      ContactoCreadoRespuesta: {
+        type: 'object',
+        properties: {
+          mensaje: { type: 'string' },
+          contacto: {
+            type: 'object',
+            properties: {
+              id: { type: 'string', format: 'uuid' },
+              estado: { type: 'string' },
+              creadoEn: { type: 'string', format: 'date-time' },
+            },
+          },
+        },
+      },
+      ContactoListadoRespuesta: {
+        type: 'object',
+        properties: {
+          mensajes: {
+            type: 'array',
+            items: { $ref: '#/components/schemas/Contacto' },
+          },
+          paginacion: {
+            type: 'object',
+            properties: {
+              pagina: { type: 'integer' },
+              limite: { type: 'integer' },
+              total: { type: 'integer' },
+              totalPaginas: { type: 'integer' },
+            },
+          },
+        },
+      },
+      ContactoActualizadoRespuesta: {
+        type: 'object',
+        properties: {
+          mensaje: { type: 'string' },
+          contacto: { $ref: '#/components/schemas/Contacto' },
         },
       },
     },
@@ -555,12 +631,134 @@ const especificacion = {
         summary: 'Confirmar, atender o cancelar',
         description: 'Confirmar: admin o recepción, desde pendiente, con veterinario activo. Atender: veterinario asignado o admin, desde confirmada. Cancelar: dueño, admin o recepción, desde pendiente o confirmada. Una transición inválida o un horario ocupado responden 409. La operación usa una transacción.',
         security: bearer,
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        parameters: [{
+          name: 'id',
+          in: 'path',
+          required: true,
+          schema: { type: 'string', format: 'uuid' },
+        }],
         requestBody: {
           required: true,
-          content: { 'application/json': { schema: { $ref: '#/components/schemas/CambioEstado' } } },
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/CambioEstado' },
+            },
+          },
         },
-        responses: { 200: { description: 'Estado actualizado' }, 400: error, 401: error, 403: error, 404: error, 409: error, 500: error },
+        responses: {
+          200: { description: 'Estado actualizado' },
+          400: error,
+          401: error,
+          403: error,
+          404: error,
+          409: error,
+          500: error,
+        },
+      },
+    },
+    '/api/contacto': {
+      post: {
+        tags: ['Contacto'],
+        summary: 'Enviar un mensaje de contacto',
+        description: 'Público. Máximo 5 solicitudes por IP cada 15 minutos.',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/ContactoEntrada' },
+            },
+          },
+        },
+        responses: {
+          201: {
+            description: 'Mensaje recibido',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/ContactoCreadoRespuesta' },
+              },
+            },
+          },
+          400: error,
+          429: error,
+          500: error,
+        },
+      },
+      get: {
+        tags: ['Contacto'],
+        summary: 'Listar mensajes de contacto',
+        description: 'Solo administrador. Permite filtrar por estado y paginar los resultados.',
+        security: bearer,
+        parameters: [
+          {
+            name: 'pagina',
+            in: 'query',
+            schema: { type: 'integer', minimum: 1, default: 1 },
+          },
+          {
+            name: 'limite',
+            in: 'query',
+            schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
+          },
+          {
+            name: 'estado',
+            in: 'query',
+            schema: {
+              type: 'string',
+              enum: ['nuevo', 'leido', 'respondido', 'archivado'],
+            },
+          },
+        ],
+        responses: {
+          200: {
+            description: 'Mensajes y datos de paginación',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/ContactoListadoRespuesta' },
+              },
+            },
+          },
+          400: error,
+          401: error,
+          403: error,
+          500: error,
+        },
+      },
+    },
+    '/api/contacto/{id}/estado': {
+      patch: {
+        tags: ['Contacto'],
+        summary: 'Actualizar estado de un mensaje',
+        description: 'Solo administrador.',
+        security: bearer,
+        parameters: [{
+          name: 'id',
+          in: 'path',
+          required: true,
+          schema: { type: 'string', format: 'uuid' },
+        }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/ContactoCambioEstado' },
+            },
+          },
+        },
+        responses: {
+          200: {
+            description: 'Estado actualizado',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/ContactoActualizadoRespuesta' },
+              },
+            },
+          },
+          400: error,
+          401: error,
+          403: error,
+          404: error,
+          500: error,
+        },
       },
     },
   },

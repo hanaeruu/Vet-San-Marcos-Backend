@@ -10,6 +10,7 @@ const jwt = require('jsonwebtoken')
 const db = require('../src/config/db')
 const app = require('../src/app')
 const especificacion = require('../src/openapi/especificacion')
+const { limitarContacto } = require('../src/middleware/limitarContacto')
 
 const IDS = {
   admin: '11111111-1111-4111-8111-111111111111',
@@ -23,10 +24,12 @@ const IDS = {
   cita: '99999999-9999-4999-8999-999999999999',
   servicio: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   mascota: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  contacto: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
 }
 
 const escenario = {
   usuario: null,
+  mensajesContacto: [],
   solape: false,
   citaBloqueada: null,
   citaDetalle: null,
@@ -118,6 +121,98 @@ function despachar(sql, params = []) {
       }],
     }
   }
+
+  // Crear un mensaje de contacto.
+  if (texto.startsWith('INSERT INTO mensaje_contacto')) {
+    const [nombre, correo, asunto, mensaje] = params
+    const fecha = '2026-12-10T06:00:00.000Z'
+
+    const contacto = {
+      id: IDS.contacto,
+      nombre,
+      correo,
+      asunto,
+      mensaje,
+      estado: 'nuevo',
+      creadoEn: fecha,
+      actualizadoEn: fecha,
+    }
+
+    escenario.mensajesContacto.push(contacto)
+
+    return {
+      rowCount: 1,
+      rows: [{
+        id: contacto.id,
+        estado: contacto.estado,
+        creadoEn: contacto.creadoEn,
+      }],
+    }
+  }
+
+  // Contar mensajes, con filtro de estado opcional.
+  if (texto.startsWith('SELECT COUNT(*)::int AS total FROM mensaje_contacto')) {
+    const estado = texto.includes('WHERE estado = $1')
+      ? params[0]
+      : null
+
+    const filtrados = estado
+      ? escenario.mensajesContacto.filter((item) => item.estado === estado)
+      : escenario.mensajesContacto
+
+    return {
+      rowCount: 1,
+      rows: [{ total: filtrados.length }],
+    }
+  }
+  // Listar mensajes con paginación.
+  if (
+    texto.startsWith('SELECT') &&
+    texto.includes('FROM mensaje_contacto')
+  ) {
+    const tieneFiltro = texto.includes('WHERE estado = $1')
+
+    const filtrados = tieneFiltro
+      ? escenario.mensajesContacto.filter((item) => item.estado === params[0])
+      : escenario.mensajesContacto
+
+    const limite = Number(params[params.length - 2])
+    const offset = Number(params[params.length - 1])
+
+    const filas = filtrados.slice(offset, offset + limite)
+
+    return {
+      rowCount: filas.length,
+      rows: filas,
+    }
+  }
+
+  // Actualizar el estado de un mensaje.
+  if (texto.startsWith('UPDATE mensaje_contacto')) {
+    const [estado, id] = params
+
+    const contacto = escenario.mensajesContacto.find(
+      (item) => item.id === id
+    )
+
+    if (!contacto) return vacio()
+
+    contacto.estado = estado
+    contacto.actualizadoEn = '2026-12-10T06:10:00.000Z'
+
+    return {
+      rowCount: 1,
+      rows: [{
+        id: contacto.id,
+        nombre: contacto.nombre,
+        correo: contacto.correo,
+        asunto: contacto.asunto,
+        estado: contacto.estado,
+        creadoEn: contacto.creadoEn,
+        actualizadoEn: contacto.actualizadoEn,
+      }],
+    }
+  }
   return vacio()
 }
 
@@ -147,6 +242,22 @@ function usuario(rol, extra = {}) {
     correo: `${rol}@sanmarcos.cl`,
     rol,
     activo: true,
+    ...extra,
+  }
+}
+
+function mensajeContactoDePrueba(extra = {}) {
+  const fecha = '2026-12-10T06:00:00.000Z'
+
+  return {
+    id: IDS.contacto,
+    nombre: 'Matias Prueba',
+    correo: 'prueba@example.cl',
+    asunto: 'Consulta de prueba',
+    mensaje: 'Mensaje de prueba automatizada',
+    estado: 'nuevo',
+    creadoEn: fecha,
+    actualizadoEn: fecha,
     ...extra,
   }
 }
@@ -204,6 +315,7 @@ test.beforeEach(() => {
   escenario.citaDetalle = null
   escenario.cuentaObjetivo = null
   escenario.consultas = []
+  escenario.mensajesContacto = []
 })
 
 test('el registro y el login rechazan un cuerpo incompleto', async () => {
@@ -235,10 +347,22 @@ test('Swagger y la especificación publican los endpoints reales', async () => {
     '/api/v1/mascotas/{id}',
     '/api/v1/citas/{id}/estado',
     '/api/saludo',
+    '/api/v1/contacto',
+    '/api/v1/contacto/{id}/estado',
   ]) {
     assert.ok(documento.json.paths[ruta], ruta)
   }
   assert.equal(documento.json.components.securitySchemes.bearerAuth.scheme, 'bearer')
+  for (const esquema of [
+  'ContactoEntrada',
+  'Contacto',
+  'ContactoCambioEstado',
+  'ContactoCreadoRespuesta',
+  'ContactoListadoRespuesta',
+  'ContactoActualizadoRespuesta',
+]) {
+  assert.ok(documento.json.components.schemas[esquema], esquema)
+}
   assert.equal(documento.json.servers[0].url, '/')
 })
 
@@ -491,4 +615,234 @@ test('las rutas /api/v1 responden igual que las rutas heredadas /api', async () 
   const sinToken = await pedir('GET', '/api/auth/me')
   assert.equal(sinTokenV1.status, 401)
   assert.equal(sinToken.status, 401)
+})
+
+test('M2 permite enviar mensajes públicos y los guarda', async () => {
+  const respuesta = await pedir('POST', '/api/v1/contacto', {
+    body: {
+      nombre: 'Matias',
+      correo: 'PRUEBA@example.cl',
+      asunto: 'Consulta veterinaria',
+      mensaje: 'Quiero consultar por un servicio.',
+    },
+  })
+
+  assert.equal(respuesta.status, 201)
+  assert.equal(respuesta.json.mensaje, 'Mensaje enviado correctamente')
+  assert.equal(respuesta.json.contacto.estado, 'nuevo')
+  assert.equal(respuesta.json.contacto.id, IDS.contacto)
+
+  const insercion = escenario.consultas.find(
+    (item) => item.texto.startsWith('INSERT INTO mensaje_contacto')
+  )
+
+  assert.ok(insercion)
+  assert.deepEqual(insercion.params, [
+    'Matias',
+    'prueba@example.cl',
+    'Consulta veterinaria',
+    'Quiero consultar por un servicio.',
+  ])
+
+  assert.equal(escenario.mensajesContacto.length, 1)
+})
+
+test('Rechaza nombres vacíos, correos inválidos y mensajes demasiado largos', async () => {
+  const base = {
+    nombre: 'Matias',
+    correo: 'prueba@example.cl',
+    asunto: 'Consulta',
+    mensaje: 'Mensaje válido',
+  }
+
+  const nombreVacio = await pedir('POST', '/api/v1/contacto', {
+    body: { ...base, nombre: '' },
+  })
+
+  const correoInvalido = await pedir('POST', '/api/v1/contacto', {
+    body: { ...base, correo: 'correo-invalido' },
+  })
+
+  const mensajeLargo = await pedir('POST', '/api/v1/contacto', {
+    body: { ...base, mensaje: 'x'.repeat(5001) },
+  })
+
+  assert.equal(nombreVacio.status, 400)
+  assert.equal(correoInvalido.status, 400)
+  assert.equal(mensajeLargo.status, 400)
+
+  assert.equal(
+    escenario.consultas.some((item) =>
+      item.texto.startsWith('INSERT INTO mensaje_contacto')
+    ),
+    false
+  )
+
+  assert.equal(escenario.mensajesContacto.length, 0)
+})
+
+test('M2 exige sesión y rol administrador para consultar y actualizar mensajes', async () => {
+  const sinToken = await pedir('GET', '/api/v1/contacto')
+  assert.equal(sinToken.status, 401)
+
+  const cliente = usuario('cliente')
+  escenario.usuario = cliente
+  const tokenCliente = tokenDe(cliente)
+
+  const listado = await pedir('GET', '/api/v1/contacto', {
+    token: tokenCliente,
+  })
+
+  const actualizacion = await pedir(
+    'PATCH',
+    `/api/v1/contacto/${IDS.contacto}/estado`,
+    {
+      token: tokenCliente,
+      body: { estado: 'leido' },
+    }
+  )
+
+  assert.equal(listado.status, 403)
+  assert.equal(actualizacion.status, 403)
+})
+
+test('M2 permite al administrador listar mensajes con filtros y paginación', async () => {
+  const admin = usuario('admin')
+  escenario.usuario = admin
+
+  escenario.mensajesContacto = [
+    mensajeContactoDePrueba(),
+    mensajeContactoDePrueba({
+      id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+      estado: 'leido',
+    }),
+  ]
+
+  const respuesta = await pedir(
+    'GET',
+    '/api/v1/contacto?pagina=1&limite=20&estado=nuevo',
+    { token: tokenDe(admin) }
+  )
+
+  assert.equal(respuesta.status, 200)
+  assert.equal(respuesta.json.mensajes.length, 1)
+  assert.equal(respuesta.json.mensajes[0].estado, 'nuevo')
+  assert.equal(respuesta.json.paginacion.total, 1)
+  assert.equal(respuesta.json.paginacion.pagina, 1)
+  assert.equal(respuesta.json.paginacion.limite, 20)
+
+  const consultaTotal = escenario.consultas.find(
+    (item) => item.texto.startsWith('SELECT COUNT(*)::int AS total')
+  )
+
+  assert.deepEqual(consultaTotal.params, ['nuevo'])
+})
+
+test('M2 permite al administrador cambiar estados y rechaza identificadores inexistentes', async () => {
+  const admin = usuario('admin')
+  escenario.usuario = admin
+  escenario.mensajesContacto = [mensajeContactoDePrueba()]
+
+  const token = tokenDe(admin)
+
+  const actualizado = await pedir(
+    'PATCH',
+    `/api/v1/contacto/${IDS.contacto}/estado`,
+    {
+      token,
+      body: { estado: 'leido' },
+    }
+  )
+
+  assert.equal(actualizado.status, 200)
+  assert.equal(actualizado.json.contacto.estado, 'leido')
+  assert.equal(
+    actualizado.json.contacto.actualizadoEn,
+    '2026-12-10T06:10:00.000Z'
+  )
+
+  const estadoInvalido = await pedir(
+    'PATCH',
+    `/api/v1/contacto/${IDS.contacto}/estado`,
+    {
+      token,
+      body: { estado: 'pendiente' },
+    }
+  )
+
+  assert.equal(estadoInvalido.status, 400)
+
+  const uuidInexistente = await pedir(
+    'PATCH',
+    `/api/v1/contacto/${IDS.otro}/estado`,
+    {
+      token,
+      body: { estado: 'archivado' },
+    }
+  )
+
+  assert.equal(uuidInexistente.status, 404)
+
+  const uuidInvalido = await pedir(
+    'PATCH',
+    '/api/v1/contacto/no-es-uuid/estado',
+    {
+      token,
+      body: { estado: 'leido' },
+    }
+  )
+
+  assert.equal(uuidInvalido.status, 400)
+})
+
+test('M2 el limitador permite cinco solicitudes y bloquea la sexta', () => {
+  const ipPrueba = 'ip-aislada-prueba-limitador-contacto'
+  const resultados = []
+
+  for (let intento = 1; intento <= 6; intento += 1) {
+    let codigo = 200
+    let cuerpo = null
+    let siguiente = false
+    const cabeceras = {}
+
+    const req = {
+      ip: ipPrueba,
+      socket: { remoteAddress: ipPrueba },
+    }
+
+    const res = {
+      set(nombre, valor) {
+        cabeceras[nombre] = valor
+        return this
+      },
+      status(valor) {
+        codigo = valor
+        return this
+      },
+      json(datos) {
+        cuerpo = datos
+        return this
+      },
+    }
+
+    limitarContacto(req, res, () => {
+      siguiente = true
+    })
+
+    resultados.push({ codigo, siguiente, cuerpo, cabeceras })
+  }
+
+  for (let i = 0; i < 5; i += 1) {
+    assert.equal(resultados[i].siguiente, true)
+    assert.equal(resultados[i].codigo, 200)
+  }
+
+  assert.equal(resultados[5].siguiente, false)
+  assert.equal(resultados[5].codigo, 429)
+  assert.match(
+    resultados[5].cuerpo.error,
+    /demasiados mensajes/
+  )
+
+  assert.ok(Number(resultados[5].cabeceras['Retry-After']) > 0)
 })
