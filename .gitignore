@@ -1,15 +1,27 @@
+# Dependencias y archivos generados
 node_modules/
+dist/
+dist-ssr/
+coverage/
+
+# Configuración privada
 .env
 .env.*
 !.env.example
-.env
-node_modules/
+*.log
+*.dump
+*.backup
+*.pem
+*.key
+*.crt
 
-docs/
+# Acta de traspaso: permitir únicamente este documento
+docs/*
+!docs/EFT_TRASPASO_MATIAS.md
+
+# OpenAPI se genera desde el código fuente
 openapi.json
 
-pruebas/
+# Material local y académico separado
 src/docs/
-
-# Informes académicos. Se entregan aparte y no van a GitHub.
 documentacion/

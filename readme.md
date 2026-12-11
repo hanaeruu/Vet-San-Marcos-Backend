@@ -1,10 +1,15 @@
 # Veterinaria San Marcos | Backend
 
+**Repositorio oficial backend:** https://github.com/hanaeruu/Vet-San-Marcos-Backend
+**Repositorio oficial frontend:** https://github.com/DC-mati/Vet-San-Marcos-React
+
+La rama principal y predeterminada es `main`. La rama `mati-eft-base` es una rama de trabajo de origen para Pull Requests cuyo destino debe ser `main`; no reemplaza la rama principal.
+
 API REST de la Evaluación 3. Express atiende las peticiones y PostgreSQL, en Amazon RDS, guarda usuarios, mascotas, servicios y citas. El proceso de Node se ejecuta en Amazon EC2. Nginx publica React y reenvía `/api` a Express. systemd inicia Express cuando Ubuntu arranca.
 
 La aplicación pública está en `http://IP_PUBLICA_EC2/`. AWS Academy asigna esa IP y puede cambiarla al reiniciar el laboratorio. El laboratorio tiene que estar encendido para que el sitio responda. La publicación usa HTTP solo durante la evaluación: no cifra contraseñas ni el JWT. En la demostración se usan cuentas de prueba, no datos sensibles.
 
-En el computador de desarrollo, Windows llega a la API por el túnel `http://127.0.0.1:3001/api`. El puerto 3000 de ese computador no se usa. Dentro de Ubuntu, Express escucha solo en `127.0.0.1:3000`.
+En el computador de desarrollo, Windows llega a la API por el túnel `http://127.0.0.1:3001/api/v1`. El puerto 3000 de ese computador no se usa. Dentro de Ubuntu, Express escucha solo en `127.0.0.1:3000`.
 
 ## Tecnologías
 
@@ -32,7 +37,7 @@ Las rutas viven en `src/routes`. Los controladores validan el cuerpo, el rol y t
 Se necesita Node.js 20 o superior, el archivo `.env` y el certificado CA de RDS. No hace falta instalar PostgreSQL en el computador.
 
 ```bash
-git clone -b hana https://github.com/hanaeruu/Vet-San-Marcos-Backend.git
+git clone https://github.com/hanaeruu/Vet-San-Marcos-Backend.git
 cd Vet-San-Marcos-Backend
 npm ci
 copy .env.example .env
@@ -61,6 +66,8 @@ El puerto por defecto es `3000`.
 | `DB_USER` | Usuario de la aplicación, en este proyecto `vet_app`. |
 | `DB_PASSWORD` | Contraseña de esa cuenta. |
 | `DB_CA_FILE` | Ruta al certificado CA que usa el pool. |
+| `DB_SSL` | Habilita SSL (`true`) o lo deshabilita exclusivamente para PostgreSQL local (`false`). |
+| `BOOTSTRAP_ADMIN_ALLOWED` | Autorización explícita del bootstrap inicial; mantener `false` normalmente. |
 
 `.env.example` lista los nombres y no contiene secretos. El archivo `.env` no se versiona.
 
@@ -73,9 +80,9 @@ Con la instancia encendida:
 - Swagger: `http://IP_PUBLICA_EC2/api/docs/`
 - OpenAPI: `http://IP_PUBLICA_EC2/api/openapi.json`
 
-`IP_PUBLICA_EC2` es la dirección que muestra AWS Academy en ese momento. Swagger declara el servidor como `/`, así que acompaña la IP con la que se abre la página. No queda escrita una IP fija en el código.
+Para obtener la dirección vigente, inicia el laboratorio de AWS Academy, abre la consola EC2, selecciona la instancia correspondiente y consulta el campo **Public IPv4 address**. `IP_PUBLICA_EC2` representa esa dirección y puede cambiar al reiniciar el laboratorio. Swagger declara el servidor como `/`, así que acompaña la IP con la que se abre la página. No queda escrita una IP fija en el código.
 
-La especificación está en `src/openapi/especificacion.js`. Describe parámetros, cuerpos, el esquema Bearer y los códigos HTTP de los endpoints que existen. En el computador de desarrollo, el mismo Swagger se abre por el túnel en `http://127.0.0.1:3001/api/docs/`.
+La especificación está en `src/openapi/especificacion.js`. En esta rama contiene 27 operaciones distribuidas en 18 rutas. Se genera dinámicamente desde el código y no se mantiene una copia estática de `openapi.json`. Describe parámetros, cuerpos, el esquema Bearer y los códigos HTTP de los endpoints que existen. En el computador de desarrollo, el mismo Swagger se abre por el túnel en `http://127.0.0.1:3001/api/docs/`.
 
 ## Roles
 
@@ -112,9 +119,59 @@ Crear y modificar servicios: admin o recepción. Eliminar: solo admin. Si el ser
 
 Registrar mascotas: cliente, admin o recepción. Veterinario y técnico reciben 403. El cliente solo actualiza sus propias mascotas.
 
+## Contacto
+
+El módulo de contacto persiste mensajes en PostgreSQL, en la tabla `mensaje_contacto`, creada mediante `db/migrations/contacto.sql`.
+
+| Método | Ruta | Acceso | Función |
+|---|---|---|---|
+| POST | `/api/v1/contacto` | Público | Crear una consulta. Responde HTTP 201. |
+| GET | `/api/v1/contacto` | Administrador | Consultar mensajes con filtros y paginación. |
+| PATCH | `/api/v1/contacto/{id}/estado` | Administrador | Actualizar el estado de un mensaje. |
+
+Los campos recibidos son `nombre`, `correo`, `asunto` y `mensaje`. El correo se normaliza y los datos se validan antes de almacenarse.
+
+El endpoint público limita a cinco solicitudes por IP cada quince minutos. El contador está en memoria del proceso; para varias instancias se necesita un mecanismo de almacenamiento compartido.
+
+La consulta y actualización requieren Bearer JWT y rol `admin`. Sin sesión se responde 401; sin permiso, 403.
+
+Los estados admitidos son `nuevo`, `leido`, `respondido` y `archivado`. El teléfono del formulario React se incorpora al texto del mensaje; no es una columna independiente.
+
 ## Permisos SQL
 
-`db/02-servicios-citas.sql` crea el catálogo y las citas. `db/03-permisos-manual.sql` reúne los `GRANT` de `vet_app`. Ninguno de los dos lo ejecuta el servidor. Si una operación responde que la base todavía no permite el cambio, hay que revisar ese script y aplicarlo a mano en RDS, con un usuario administrador. No se abre desde esta entrega.
+Los scripts SQL no se ejecutan automáticamente al iniciar Express. Deben revisarse y aplicarse en el orden correspondiente por un operador autorizado.
+
+### Servicios y citas
+
+`db/02-servicios-citas.sql` crea las tablas `servicios` y `citas`, sus índices y los cuatro servicios iniciales. También contiene permisos `GRANT` directos para `vet_app`. Ese rol debe existir antes de ejecutar el archivo completo.
+
+### Permisos generales
+
+`db/03-permisos-manual.sql` concede a `vet_app`:
+
+- Uso del esquema `public`.
+- Lectura, inserción y actualización en `usuarios`, `clientes` y `mascotas`.
+- Lectura, inserción, actualización y eliminación en `servicios`.
+- Lectura, inserción y actualización en `citas`.
+
+Este archivo no modifica ni concede permisos sobre `mensaje_contacto`. No lo ejecuta Express: debe revisarlo y aplicarlo manualmente un administrador de PostgreSQL cuando corresponda.
+
+### Contacto
+
+`db/migrations/contacto.sql` crea `mensaje_contacto`, sus restricciones e índices dentro de una transacción.
+
+Al final comprueba si existe el rol `vet_app`. Solo si existe, le concede `SELECT`, `INSERT` y `UPDATE` sobre `mensaje_contacto`.
+
+Si el rol no existe, la migración puede completar su ejecución, pero no concede esos permisos a otro usuario. El operador debe verificar que la cuenta utilizada por Express tenga los permisos necesarios.
+
+### Precauciones
+
+- `db/schema.sql` es el esquema base de `clientes`, `mascotas` y `usuarios`; no debe ejecutarse sobre una base ya poblada.
+- `db/02-servicios-citas.sql` y `db/03-permisos-manual.sql` utilizan el rol `vet_app`; verificar que exista antes de aplicarlos.
+- Revisar los permisos efectivos después de aplicar cada script.
+- No ejecutar migraciones de desarrollo directamente en RDS sin autorización y respaldo.
+- El rollback documentado en `contacto.sql` utiliza `DROP TABLE public.mensaje_contacto`; solo debe considerarse en una base desechable, después de respaldar los mensajes necesarios. No es un procedimiento rutinario de producción.
+- Los datos de prueba de PostgreSQL local no deben copiarse a producción.
 
 ## Comprobaciones
 
@@ -249,3 +306,9 @@ ha.echeverria@duocuc.cl
 
 **Matías Soto**
 mat.sotoz@duocuc.cl
+
+## Documentación y traspaso EFT
+
+El acta de trabajo de Matías se encuentra en `docs/EFT_TRASPASO_MATIAS.md`.
+
+Los enlaces definitivos de Drive y del video MP4 se agregarán cuando el equipo termine la integración, prepare los documentos y grabe la presentación. No se publican enlaces provisionales.
