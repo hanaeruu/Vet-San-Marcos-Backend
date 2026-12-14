@@ -18,6 +18,8 @@ coverage/
 # Acta de traspaso: permitir únicamente este documento
 docs/*
 !docs/EFT_TRASPASO_MATIAS.md
+!docs/EFT_ACTA_CIERRE_VERIFICACIONES.md
+!docs/EFT_VERIFICACION_CONTACTO_LOCAL.json
 
 # OpenAPI se genera desde el código fuente
 openapi.json
