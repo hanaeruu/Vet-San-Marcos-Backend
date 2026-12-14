@@ -8,7 +8,9 @@ const puedeGestionar = (req) => ['admin', 'recepcion'].includes(rol(req))
 const veTodos = (req) => Boolean(req.usuario) && rol(req) !== 'cliente'
 
 const COLUMNAS = `id, nombre, descripcion, precio::float8 AS precio,
-  duracion_min AS "duracionMin", activo, creado_en AS "creadoEn"`
+  duracion_min AS "duracionMin", activo, creado_en AS "creadoEn",
+  codigo, categoria, especie, reservable_agenda AS "reservableAgenda",
+  tipo_catalogo AS "tipoCatalogo"`
 
 // Valida el cuerpo y devuelve los datos limpios o un mensaje de error
 function leerDatos(body) {
@@ -46,11 +48,30 @@ function leerDatos(body) {
 
 async function listarServicios(req, res) {
   try {
+    const categoria = String(req.query.categoria || '').trim()
+    const reservable = req.query.reservable
+    const soloAgenda = req.query.agenda === 'true'
+
+    const params = [veTodos(req)]
+    let where = 'WHERE ($1::boolean OR activo = TRUE)'
+    if (categoria) {
+      params.push(categoria)
+      where += ` AND categoria = $${params.length}`
+    }
+    if (reservable === 'true') {
+      where += ' AND reservable_agenda = TRUE'
+    } else if (reservable === 'false') {
+      where += ' AND reservable_agenda = FALSE'
+    }
+    if (soloAgenda) {
+      where += ' AND reservable_agenda = TRUE'
+    }
+
     const resultado = await db.query(`
       SELECT ${COLUMNAS} FROM servicios
-      WHERE ($1::boolean OR activo = TRUE)
-      ORDER BY nombre
-    `, [veTodos(req)])
+      ${where}
+      ORDER BY categoria NULLS LAST, nombre
+    `, params)
 
     return res.status(200).json(resultado.rows)
   } catch (error) {

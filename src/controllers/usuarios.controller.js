@@ -228,6 +228,35 @@ async function activarUsuario(req, res) {
 }
 
 // Lista corta para confirmar citas. No incluye correos ni contraseñas.
+async function listarTecnicos(req, res) {
+  const rol = req.usuario?.rol
+
+  if (rol !== 'admin' && rol !== 'recepcion') {
+    return res.status(403).json({
+      error: 'No tienes permiso para ver los técnicos',
+    })
+  }
+
+  try {
+    const resultado = await db.query(`
+      SELECT id, nombre
+      FROM usuarios
+      WHERE rol = 'tecnico' AND activo = TRUE
+      ORDER BY nombre
+    `)
+
+    return res.status(200).json({
+      tecnicos: resultado.rows,
+    })
+  } catch (error) {
+    console.error('Error al listar técnicos:', error.code)
+
+    return res.status(500).json({
+      error: 'No se pudieron consultar los técnicos',
+    })
+  }
+}
+
 async function listarVeterinarios(req, res) {
   const rol = req.usuario?.rol
 
@@ -259,6 +288,7 @@ async function listarVeterinarios(req, res) {
 
 module.exports = {
   listarUsuarios,
+  listarTecnicos,
   listarVeterinarios,
   modificarUsuario,
   desactivarUsuario,
