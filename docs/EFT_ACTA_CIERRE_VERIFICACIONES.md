@@ -102,7 +102,7 @@ Al completar, el script escribe `docs/EFT_VERIFICACION_CONTACTO_LOCAL.json`.
 
 Registrar aquí tras el `git push` de este cierre:
 
-- Backend `mati-eft-base`: **`25dd3d04245d5e5a2e30f12c4e1461286868b6c5`** (publicado en `origin/mati-eft-base`).
+- Backend `mati-eft-base`: **`0a9a6735c2ea60aa6717043fff853f0af4f16f30`** (publicado en `origin/mati-eft-base`; commit funcional previo `25dd3d0`).
 - Frontend `mati-eft-base`: sin cambios en este cierre; sigue en **`5013cc6bdbb458aa5c08dd3e300640983ebc492b`**.
 
 ## 8. Integración posterior (Hana)
