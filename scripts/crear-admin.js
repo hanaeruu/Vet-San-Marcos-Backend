@@ -4,35 +4,13 @@
 const db = require('../src/config/db')
 const bcrypt = require('bcryptjs')
 const readline = require('node:readline')
-
-const BASE_LOCAL = 'vet_san_marcos_mati_test'
-const USUARIO_LOCAL = 'vet_mati'
-const PUERTO_LOCAL = 5433
+const {
+  validarEntornoBootstrap,
+  validarIdentidadConexion,
+} = require('./bootstrapLocal')
 
 function validarEntorno(env = process.env) {
-  const hostsLocales = ['localhost', '127.0.0.1', '::1']
-  const host = String(env.DB_HOST || '').toLowerCase()
-
-  if (env.BOOTSTRAP_ADMIN_ALLOWED !== 'true') {
-    throw new Error('Bootstrap no autorizado. Solicita autorización explícita.')
-  }
-
-  if (env.NODE_ENV === 'production') {
-    throw new Error('Bootstrap bloqueado en producción.')
-  }
-
-  if (!hostsLocales.includes(host)) {
-    throw new Error('Solo se permite una conexión PostgreSQL local.')
-  }
-
-  if (
-    env.DB_NAME !== BASE_LOCAL ||
-    env.DB_USER !== USUARIO_LOCAL ||
-    Number(env.DB_PORT) !== PUERTO_LOCAL ||
-    env.DB_SSL !== 'false'
-  ) {
-    throw new Error('La configuración no corresponde a la base local autorizada.')
-  }
+  validarEntornoBootstrap(env)
 }
 
 function validarDatos({ nombre, correo, contrasena }) {
@@ -139,12 +117,7 @@ async function crearAdministrador(datos) {
              current_user AS role
     `)
 
-    if (
-      identidad.rows[0].database !== BASE_LOCAL ||
-      identidad.rows[0].role !== USUARIO_LOCAL
-    ) {
-      throw new Error('La conexión no corresponde al entorno autorizado.')
-    }
+    validarIdentidadConexion(identidad.rows[0], process.env)
 
     await conexion.query('BEGIN')
     transaccionIniciada = true
@@ -216,7 +189,7 @@ async function main() {
 
   console.log('\n=== VETERINARIA SAN MARCOS ===')
   console.log('Creación del primer administrador')
-  console.log('Entorno: PostgreSQL local de Matías\n')
+  console.log(`Entorno: PostgreSQL local autorizado (${process.env.DB_NAME})\n`)
 
   const nombre = await leerTexto('Nombre del administrador: ')
   const correo = await leerTexto('Correo electrónico: ')

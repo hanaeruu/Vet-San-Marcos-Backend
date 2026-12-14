@@ -1,6 +1,6 @@
 # Acta de trabajo y traspaso — Matías
 
-> Acta consolidada de M0 a M5. Estado de implementación y validación al 11 de diciembre de 2026.
+> Acta consolidada de M0 a M5. Actualización de cierre de verificaciones: 14 de diciembre de 2026 (`docs/EFT_ACTA_CIERRE_VERIFICACIONES.md`).
 
 ## 1. Repositorios oficiales
 
@@ -74,8 +74,8 @@ Resultados de las ejecuciones locales realizadas el 10 y 11 de diciembre de 2026
 
 ### Backend
 
-- `npm test`: 36 pruebas aprobadas, 0 fallidas.
-- `npm run check`: sintaxis correcta en 28 archivos.
+- `npm test`: 41 pruebas aprobadas, 0 fallidas (incluye proxy/limitador y bootstrap `vet_san_marcos_local`).
+- `npm run check`: sintaxis correcta en 32 archivos.
 - Swagger: 27 operaciones distribuidas en 18 rutas.
 - Migración y endpoints de contacto cubiertos por pruebas automatizadas.
 

@@ -1,7 +1,7 @@
 
 'use strict'
 
-const { test, afterEach } = require('node:test')
+const { test, beforeEach, afterEach } = require('node:test')
 const assert = require('node:assert/strict')
 const bcrypt = require('bcryptjs')
 
@@ -13,23 +13,61 @@ const {
   crearAdministrador,
 } = require('../scripts/crear-admin')
 
-const entornoLocal = {
+const entornoMati = {
   BOOTSTRAP_ADMIN_ALLOWED: 'true',
   NODE_ENV: 'development',
   DB_HOST: '127.0.0.1',
   DB_PORT: '5433',
   DB_NAME: 'vet_san_marcos_mati_test',
   DB_USER: 'vet_mati',
+  DB_PASSWORD: 'local-dev',
   DB_SSL: 'false',
 }
 
+const entornoHana = {
+  ...entornoMati,
+  DB_PORT: '5432',
+  DB_NAME: 'vet_san_marcos_local',
+  DB_USER: 'vet_app',
+}
+
+const CLAVES_ENTORNO = [
+  'BOOTSTRAP_ADMIN_ALLOWED',
+  'NODE_ENV',
+  'DB_HOST',
+  'DB_PORT',
+  'DB_NAME',
+  'DB_USER',
+  'DB_PASSWORD',
+  'DB_SSL',
+]
+
+let entornoRespaldo = {}
+
+beforeEach(() => {
+  entornoRespaldo = {}
+  for (const clave of CLAVES_ENTORNO) {
+    entornoRespaldo[clave] = process.env[clave]
+  }
+  Object.assign(process.env, entornoMati)
+})
+
 afterEach(() => {
   db.usarPool(null)
+  for (const clave of CLAVES_ENTORNO) {
+    if (entornoRespaldo[clave] === undefined) {
+      delete process.env[clave]
+    } else {
+      process.env[clave] = entornoRespaldo[clave]
+    }
+  }
 })
 
 function crearPoolFalso({
   administradorExistente = false,
   correoExistente = false,
+  database = 'vet_san_marcos_mati_test',
+  role = 'vet_mati',
 } = {}) {
   const consultas = []
   let parametrosInsercion = null
@@ -41,10 +79,7 @@ function crearPoolFalso({
 
       if (consulta.includes('current_database() AS database')) {
         return {
-          rows: [{
-            database: 'vet_san_marcos_mati_test',
-            role: 'vet_mati',
-          }],
+          rows: [{ database, role }],
           rowCount: 1,
         }
       }
@@ -106,7 +141,7 @@ function crearPoolFalso({
 test('M1 rechaza el bootstrap sin autorización explícita', () => {
   assert.throws(
     () => validarEntorno({
-      ...entornoLocal,
+      ...entornoMati,
       BOOTSTRAP_ADMIN_ALLOWED: 'false',
     }),
     /Bootstrap no autorizado/
@@ -116,7 +151,7 @@ test('M1 rechaza el bootstrap sin autorización explícita', () => {
 test('M1 bloquea conexiones a producción', () => {
   assert.throws(
     () => validarEntorno({
-      ...entornoLocal,
+      ...entornoMati,
       NODE_ENV: 'production',
     }),
     /producción/
@@ -126,10 +161,24 @@ test('M1 bloquea conexiones a producción', () => {
 test('M1 rechaza destinos PostgreSQL no locales', () => {
   assert.throws(
     () => validarEntorno({
-      ...entornoLocal,
+      ...entornoMati,
       DB_HOST: 'servidor-remoto.example',
     }),
     /conexión PostgreSQL local/
+  )
+})
+
+test('M1 autoriza vet_san_marcos_local con el rol de aplicación local', () => {
+  assert.doesNotThrow(() => validarEntorno(entornoHana))
+})
+
+test('M1 rechaza bases locales no listadas', () => {
+  assert.throws(
+    () => validarEntorno({
+      ...entornoHana,
+      DB_NAME: 'otra_base_local',
+    }),
+    /lista local autorizada/
   )
 })
 
@@ -220,6 +269,24 @@ test('M1 no crea un segundo administrador', async () => {
     fake.obtenerParametrosInsercion(),
     null
   )
+})
+
+test('M1 crea administrador en vet_san_marcos_local con identidad de conexión verificada', async () => {
+  Object.assign(process.env, entornoHana)
+
+  const fake = crearPoolFalso({
+    database: 'vet_san_marcos_local',
+    role: 'vet_app',
+  })
+
+  const usuario = await crearAdministrador({
+    nombre: 'Admin Local',
+    correo: 'admin.local@ejemplo.com',
+    contrasena: 'ClaveSegura123!',
+  })
+
+  assert.equal(usuario.rol, 'admin')
+  assert.ok(fake.obtenerParametrosInsercion())
 })
 
 test('M1 rechaza correos existentes sin modificar cuentas', async () => {

@@ -10,6 +10,7 @@ const usuariosRoutes = require('./routes/usuarios.routes')
 const serviciosRoutes = require('./routes/servicios.routes')
 const citasRoutes = require('./routes/citas.routes')
 const contactoRoutes = require('./routes/contacto.routes')
+const { configurarConfianzaProxy } = require('./config/confiarProxy')
 
 if (!process.env.FRONTEND_URL) {
   throw new Error('FRONTEND_URL no está configurada')
@@ -46,6 +47,7 @@ const especificacion = {
 }
 
 const app = express()
+configurarConfianzaProxy(app)
 app.use(cors({
   origin(origin, callback) {
     // Sin origen: Postman, curl o el mismo servidor.

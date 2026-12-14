@@ -68,6 +68,8 @@ El puerto por defecto es `3000`.
 | `DB_CA_FILE` | Ruta al certificado CA que usa el pool. |
 | `DB_SSL` | Habilita SSL (`true`) o lo deshabilita exclusivamente para PostgreSQL local (`false`). |
 | `BOOTSTRAP_ADMIN_ALLOWED` | Autorización explícita del bootstrap inicial; mantener `false` normalmente. |
+| `BOOTSTRAP_DB_ALLOWLIST` | Bases PostgreSQL locales permitidas para `npm run crear-admin` (lista separada por comas). |
+| `TRUST_PROXY` | `false` en desarrollo directo; `loopback` detrás de Nginx en la misma EC2 para que el limitador de contacto use la IP real del cliente. |
 
 `.env.example` lista los nombres y no contiene secretos. El archivo `.env` no se versiona.
 
@@ -252,20 +254,26 @@ El procedimiento:
 
 ### Ejecución en entorno local
 
-Para las pruebas EFT de Matías se utiliza una instancia PostgreSQL aislada mediante Docker.
+El bootstrap solo corre contra PostgreSQL **local** (`127.0.0.1`, `localhost` o `::1`), con `DB_SSL=false`, `NODE_ENV` distinto de `production` y `BOOTSTRAP_ADMIN_ALLOWED=true`.
 
-Configuración local:
+La base debe figurar en `BOOTSTRAP_DB_ALLOWLIST`. Por defecto se permiten:
+
+- `vet_san_marcos_local` (integración local del equipo, puerto habitual `5432`, usuario `vet_app`)
+- `vet_san_marcos_mati_test` (base aislada de pruebas EFT, puerto habitual `5433`)
+
+Ejemplo para `vet_san_marcos_local`:
 
 | Variable | Valor |
 |---|---|
 | DB_HOST | 127.0.0.1 |
-| DB_PORT | 5433 |
-| DB_NAME | vet_san_marcos_mati_test |
-| DB_USER | vet_mati |
+| DB_PORT | 5432 |
+| DB_NAME | vet_san_marcos_local |
+| DB_USER | vet_app |
 | DB_SSL | false |
 | BOOTSTRAP_ADMIN_ALLOWED | true |
+| BOOTSTRAP_DB_ALLOWLIST | vet_san_marcos_local,vet_san_marcos_mati_test |
 
-La contraseña de PostgreSQL y JWT_SECRET se mantienen exclusivamente en el archivo `.env`, que no se versiona.
+La contraseña de PostgreSQL y `JWT_SECRET` viven solo en `.env` (no versionado).
 
 Para crear la primera cuenta:
 
@@ -273,15 +281,33 @@ Para crear la primera cuenta:
 npm run crear-admin
 ```
 
-El comando solicita los datos de la cuenta y confirma la contraseña de forma oculta.
+El comando verifica `current_database()` y `current_user`, solicita los datos y confirma la contraseña de forma oculta. Solo permite el **primer** administrador.
 
-El procedimiento solamente permite crear el primer administrador. Si ya existe uno, rechaza la operación y no modifica las cuentas existentes.
-
-Una vez finalizado el bootstrap, se debe deshabilitar la autorización temporal estableciendo:
+Cuando termines:
 
 ```env
 BOOTSTRAP_ADMIN_ALLOWED=false
 ```
+
+### Limitador de contacto detrás de Nginx
+
+En la EC2 del backend, con Express escuchando en `127.0.0.1` y Nginx como proxy inverso, configura:
+
+```env
+TRUST_PROXY=loopback
+```
+
+Así `req.ip` refleja la IP que Nginx envía en `X-Forwarded-For` **solo** desde `127.0.0.1`. Con `TRUST_PROXY=false`, un cliente no puede eludir el límite falsificando ese encabezado en una conexión directa.
+
+### Verificación manual de contacto en PostgreSQL local
+
+Tras aplicar `db/migrations/contacto.sql` en una base local autorizada:
+
+```bash
+node --env-file=.env scripts/verificar-contacto-persistencia-local.js
+```
+
+El script comprueba `POST`, `GET` y `PATCH` contra la API real, valida filas en `mensaje_contacto` y elimina únicamente los registros de prueba creados por el script.
 
 ### Pruebas
 
