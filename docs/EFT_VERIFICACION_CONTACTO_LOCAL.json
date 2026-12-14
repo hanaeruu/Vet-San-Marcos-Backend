@@ -1,0 +1,48 @@
+{
+  "verificadoEn": "2026-12-14T19:12:28.050Z",
+  "base": "vet_san_marcos_local",
+  "host": "127.0.0.1",
+  "resultados": [
+    {
+      "paso": "migracion_contacto",
+      "estado": "ya_existia"
+    },
+    {
+      "paso": "POST_invalido",
+      "status": 400
+    },
+    {
+      "paso": "POST_persistencia",
+      "status": 201,
+      "id": "8397673c-9e92-48fd-aa80-a78bb0087cc5",
+      "estado": "nuevo"
+    },
+    {
+      "paso": "GET_sin_token",
+      "status": 401
+    },
+    {
+      "paso": "GET_cliente",
+      "status": 403
+    },
+    {
+      "paso": "GET_admin",
+      "status": 200,
+      "total": 2
+    },
+    {
+      "paso": "PATCH_admin",
+      "status": 200,
+      "estado": "leido"
+    },
+    {
+      "paso": "swagger_openapi",
+      "openapi": 200,
+      "docs": 200
+    },
+    {
+      "paso": "limpieza_pruebas",
+      "registros_restantes": 0
+    }
+  ]
+}
