@@ -14,6 +14,8 @@ const tecnicoRoutes = require('./routes/tecnico.routes')
 const fichaClinicaRoutes = require('./routes/fichaClinica.routes')
 const vacunacionRoutes = require('./routes/vacunacion.routes')
 const inventarioRoutes = require('./routes/inventario.routes')
+const contactoRoutes = require('./routes/contacto.routes')
+const { configurarConfianzaProxy } = require('./config/confiarProxy')
 
 if (!process.env.FRONTEND_URL) {
   throw new Error('FRONTEND_URL no está configurada')
@@ -27,7 +29,12 @@ function origenPermitido(origin) {
     .map((item) => item.trim())
     .filter(Boolean)
 
-  const locales = ['http://localhost:5173', 'http://127.0.0.1:5173']
+  const locales = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+]
   return configurados.includes(origin) || locales.includes(origin)
 }
 
@@ -45,6 +52,7 @@ const especificacion = {
 }
 
 const app = express()
+configurarConfianzaProxy(app)
 app.use(cors({
   origin(origin, callback) {
     // Sin origen: Postman, curl o el mismo servidor.
@@ -76,6 +84,7 @@ const routers = [
   fichaClinicaRoutes,
   vacunacionRoutes,
   inventarioRoutes,
+  contactoRoutes,
 ]
 
 // Rutas versionadas y compatibilidad temporal con /api para despliegues previos.
